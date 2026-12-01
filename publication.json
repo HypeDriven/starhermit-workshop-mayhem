@@ -12,7 +12,7 @@
     "metadataSource": "starhermit.txt",
     "createdAt": "2026-08-17T16:29:51.046594+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-11-28T15:50:55.778605+00:00",
+    "coverArtUpdatedAt": "2026-12-01T22:45:57.560583+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,9 +22,9 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-11-28T15:50:55.768218+00:00",
+      "deployedAt": "2026-12-01T22:45:57.550389+00:00",
       "externalLaunchUrl": null,
-      "engineVersion": "1.53.0",
+      "engineVersion": "1.55.0",
       "deployWarning": null
     },
     "description": "Experiment with whimsical tools and a resilient training dummy to complete physics challenges and earn upgrades.",
@@ -36,19 +36,19 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-11-28T15:50:56.008Z",
-  "sourceCommit": "61ff594995b3ca739b45c2d833138d5c3116d447",
-  "bytesReceived": 2946667,
-  "archiveSha256": "eb21477d86877269471287e9ae4866cb784974bbcc6b70c993b7212ed79861e4",
+  "publishedAt": "2026-12-01T22:45:57.654Z",
+  "sourceCommit": "5d8a875a1e333df6f34fa90359192baa58ac7f50",
+  "bytesReceived": 2945448,
+  "archiveSha256": "7c4f39a928b31ea99aac0c1573e12ffd5675101feab3428a9c8715657146382f",
   "indexSha256": "12db919013a20663b8beb4d36421110b45b1e047b0e20b236e68852bb8a4df66",
   "result": {
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 2946667,
+    "bytesReceived": 2945448,
     "mode": "replace",
     "filesRemoved": 0,
-    "engineVersion": "1.53.0",
+    "engineVersion": "1.55.0",
     "deployWarning": null
   },
   "liveVerification": {
