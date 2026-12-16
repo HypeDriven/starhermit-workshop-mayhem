@@ -1,0 +1,21 @@
+# viewport 390x844@1
+until 600 =Practice
+touch =Practice
+until 500 =Current Bench
+frames 20
+touch =Current Bench
+until 600 Put the trough on the ring
+frames 36
+save current-bench-start
+touch Water Trough, 1 available
+frames 18
+swipe 37 500 159 500 20
+until 300 =Trigger Water Trough
+frames 12
+save current-bench-aimed
+touch =Trigger Water Trough
+until 300 Water flowing
+frames 55
+save current-bench-flow
+until 720 =Motion chart
+save current-bench-complete

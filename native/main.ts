@@ -27,8 +27,8 @@ import { isDown, onAction, onPointerButton, onPointerMove, onTouch, value } from
 import * as ui from "starhermit:ui";
 import { onSessionEnded, requestSignIn } from "starhermit:platform";
 import {
-  Daily, Engine, Physics, Persistence, Stages, Themes, Tutorials, createSession,
-  type GameEvent, type Level, type Results, type Session, type ToolKey, type Progression, type AchievementDoc,
+  BEAM_PRACTICE, BELT_PRACTICE, Bench, BUBBLE_PRACTICE, CRITTER_PRACTICE, Daily, Engine, FLIGHT_PRACTICE, LIFT_PRACTICE, MAX_SHAPE_WIDTH, MOUSE_PRACTICE, Physics, Persistence, PracticeBenches, RAMP_PRACTICE, SHAPE_LIMIT, SPLASH_PRACTICE, STROKE_LIMIT, Stages, TILT_PRACTICE, TROUGH_PRACTICE, Themes, Tutorials, createSession, strokeTooWide,
+  type DrawPoint, type GameEvent, type Level, type Results, type Session, type ToolKey, type Progression, type AchievementDoc,
 } from "./game.ts";
 import * as audio from "./audio.ts";
 import { T, themeName, achName, captionText, invalidText, levelIntro, levelName, num, reasonText, toolName } from "./i18n.ts";
@@ -38,12 +38,12 @@ import * as render from "./render.ts";
 import { drawScreens } from "./screens.ts";
 import { applyTokens, initStyles } from "./style.ts";
 
-export const TOOL_ORDER: ToolKey[] = ["piston", "pad", "fan", "magnet", "weight"];
+export const TOOL_ORDER: ToolKey[] = ["piston", "pad", "fan", "magnet", "weight", "motor", "water", "bubble", "lens", "lifter", "trough", "mouse", "critter"];
 const DT = Physics.DT;
 const HZ = 120;
-export type ScreenName = "title" | "modes" | "journey" | "learn" | "practice" | "challenge" | "daily" | "boards" | "achievements" | "cosmetics" | "help" | "settings" | "profile";
+export type ScreenName = "bench" | "title" | "modes" | "journey" | "learn" | "practice" | "challenge" | "daily" | "boards" | "achievements" | "cosmetics" | "help" | "settings" | "profile";
 export interface Toast { text: string; until: number; kind: "bad" | "info" | "ok" }
-export interface ResultsCtx { results: Results; lb: { key: string; vars?: Record<string, string | number> } | null; cmp: { key: string; vars?: Record<string, number>; muted?: boolean } | null }
+export interface ResultsCtx { results: Results; motionOpen?: boolean; lb: { key: string; vars?: Record<string, string | number> } | null; cmp: { key: string; vars?: Record<string, number>; muted?: boolean } | null }
 
 export const app = {
   /** The full-page menu screen, or null over the playfield. */
@@ -63,6 +63,8 @@ export const app = {
   resultsAt: null as number | null,
   results: null as ResultsCtx | null,
   selectedTool: null as ToolKey | null,
+  drawMode: false,
+  stroke: null as DrawPoint[] | null,
   cursor: null as { x: number; y: number } | null,
   showCursor: false,
   captions: [] as Toast[],
@@ -74,6 +76,8 @@ export const app = {
   progression: null as Progression | null,
   achievements: null as AchievementDoc | null,
   profileName: "",
+  benchCode: "",
+  benchNote: "",
 };
 let clockMs = 0;
 export const now = (): number => clockMs / 1000;
@@ -86,11 +90,11 @@ export function later(fn: () => void): void { pending.push(fn); }
 let announceQueue: string[] = [];
 export function announce(text: string): void { if (text) announceQueue.push(text); }
 export function sfx(t: string): void { audio.event({ t }, now()); }
-export function toast(text: string, kind: Toast["kind"] = "bad"): void {
+export function toast(text: string, kind: Toast["kind"] = "bad"): ui.Toast | null {
   const v = ui.viewport!(), bad = kind === "bad";
   // The old stack's distance from the bottom, past the toast stack's own 16 px margin: above the tray or the phone's controls. Callers announce.
   const above = v.width <= 700 && v.height > v.width ? 210 : app.screen ? 24 : 110;
-  ui.toast!(text, { duration: bad ? 2.4 : 3.5, style: bad ? ["toast", "toast-text"] : ["toast-info", "info-text"], dismissible: false, announce: false, position: "bottom", offset: above - 16 });
+  return ui.toast!(text, { duration: bad ? 2.4 : 3.5, style: bad ? ["toast", "toast-text"] : ["toast-info", "info-text"], dismissible: false, announce: false, position: "bottom", offset: above - 16 });
 }
 function caption(key: string): void {
   if (!platform.options.captions) return;
@@ -146,8 +150,7 @@ export function route(name: ScreenName): void {
   app.resultsAt = null;
   app.results = null;
   app.countdown = null;
-  app.selectedTool = null;
-  render.hideGhost();
+  cancelInput();
   if (name === "title") { toTitle(); return; }
   app.state = "menu";
   if (name === "boards") app.boardsKey++;
@@ -191,9 +194,65 @@ export function startStage(levelId: string, mode: string): void {
   const level = Stages.journeyById(levelId) || Tutorials.tutorialById(levelId);
   if (level) beginRound(level, mode, mode === "learn" || mode === "practice");
 }
+export function startSecondWish(stageId: string): void {
+  const wish = Stages.SECOND_WISH_STAGE;
+  if (stageId !== wish.secondWishFor || !(progression().stars[stageId] || 0)) return;
+  beginRound(wish, "second-wish", false);
+}
 export function startPractice(): void {
   const base = Stages.journeyById(app.practice.levelId);
   if (base) beginRound(practiceVariant(base, app.practice.difficulty), "practice", app.practice.undo);
+}
+export function startRampPractice(): void { beginRound(RAMP_PRACTICE, "practice", app.practice.undo); }
+export function startBeltPractice(): void { beginRound(BELT_PRACTICE, "practice", app.practice.undo); }
+export function startSplashPractice(): void { beginRound(SPLASH_PRACTICE, "practice", app.practice.undo); }
+export function startBubblePractice(): void { beginRound(BUBBLE_PRACTICE, "practice", app.practice.undo); }
+export function startBeamPractice(): void { beginRound(BEAM_PRACTICE, "practice", app.practice.undo); }
+export function startLiftPractice(): void { beginRound(LIFT_PRACTICE, "practice", app.practice.undo); }
+export function startTroughPractice(): void { beginRound(TROUGH_PRACTICE, "practice", app.practice.undo); }
+export function startTiltPractice(): void { beginRound(TILT_PRACTICE, "practice", app.practice.undo); }
+export function startFlightPractice(): void { beginRound(FLIGHT_PRACTICE, "practice", app.practice.undo); }
+export function startMousePractice(): void { beginRound(MOUSE_PRACTICE, "practice", app.practice.undo); }
+export function startCritterPractice(): void { beginRound(CRITTER_PRACTICE, "practice", app.practice.undo); }
+// ------------------------------------------------------------------ shared benches
+type SavedBenches = { saved: string[] };
+export function savedBenches(): string[] { return ((Persistence.loadLocal("benches") as SavedBenches | null)?.saved ?? []).filter((c) => Bench.decodeBench(c).ok); }
+/** The bench a round runs on: its practice bench or Journey stage, difficulty and whether its goal is on. */
+function benchSource(level: Level): { baseId: string; difficulty: string; goal: boolean } {
+  const free = /-free$/.test(level.id), id = level.id.replace(/-free$/, "");
+  const m = /^(.*)-practice-(easy|hard)$/.exec(id);
+  return { baseId: m ? m[1]! : id, difficulty: m ? m[2]! : "normal", goal: !free };
+}
+export function benchCodeForRound(): string | null {
+  if (!app.level || !app.session?.envelope) return null;
+  return Bench.encodeBench({ ...benchSource(app.level), placements: Bench.benchPlacements(app.session.envelope) });
+}
+export function shareBench(): void {
+  const code = benchCodeForRound();
+  if (!code) return;
+  const saved = [code, ...savedBenches().filter((c) => c !== code)].slice(0, Bench.BENCH_SAVE_LIMIT);
+  Persistence.saveLocal("benches", { saved });
+  app.benchCode = code;
+  try { clipboard.writeText(code); toast(T("benchCopied"), "info"); announce(T("benchCopied")); } catch { toast(T("benchShown", { code }), "info"); announce(T("benchShown", { code })); }
+}
+export function loadBench(text: string, forceFree = false): void {
+  const parsed = Bench.decodeBench(text);
+  if (!parsed.ok || !parsed.bench) { app.benchNote = T("benchBad"); toast(T("benchBad")); announce(T("benchBad")); return; }
+  const bench = { ...parsed.bench, goal: parsed.bench.goal && !forceFree };
+  const base = PracticeBenches[bench.baseId] ?? Stages.journeyById(bench.baseId);
+  if (!base) { app.benchNote = T("benchBad"); toast(T("benchBad")); return; }
+  app.benchNote = "";
+  beginRound(Bench.benchLevel(practiceVariant(base, bench.difficulty), bench), "practice", true);
+  let placed = 0;
+  for (const p of bench.placements) if (session.place(p.tool, p.x, p.y, p.dx, p.dy, p.mountId)?.accepted) placed++;
+  toast(T("benchLoaded", { n: placed }), "info");
+}
+export function startFreeRun(): void {
+  const base = Stages.journeyById(app.practice.levelId);
+  if (base) loadBench(Bench.encodeBench({ baseId: base.id, difficulty: app.practice.difficulty, goal: false, placements: [] }));
+}
+export function jostleBench(gesture: "tilt" | "shake", direction: -1 | 0 | 1 = 0): void {
+  if (inputOn() && app.level?.tiltBench) session.jostle(gesture, direction);
 }
 export function startDaily(): void { beginRound(dailyLevel(), "daily", false); }
 export function retryStage(): void {
@@ -201,6 +260,7 @@ export function retryStage(): void {
   if (last) beginRound(last.level, last.mode, last.allowUndo);
 }
 export function nextStage(r: Results): void {
+  if (r.mode === "second-wish") { route("journey"); return; }
   const m = /^j(\d+)$/.exec(r.levelId);
   if (m) {
     const next = Stages.journeyById(`j${String(parseInt(m[1]!, 10) + 1).padStart(2, "0")}`);
@@ -222,6 +282,7 @@ export function nextStage(r: Results): void {
   route("title");
 }
 export function nextLabel(r: Results): string {
+  if (r.mode === "second-wish") return T("journey");
   const m = /^j(\d+)$/.exec(r.levelId);
   if (m && parseInt(m[1]!, 10) < 40) return T("nextStage");
   if (r.mode === "learn") return T("nextLesson");
@@ -249,7 +310,7 @@ function beginRound(level: Level, mode: string, allowUndo: boolean): void {
   app.level = level;
   app.mode = mode;
   render.loadLevel(level);
-  session.start(level, { mode, allowUndo });
+  session.start(level, { mode, allowUndo, allowDrawing: mode === "practice" && !level.tiltBench });
   app.session = session;
   deselect();
   app.cursor = null;
@@ -312,6 +373,7 @@ export function selectTool(tool: ToolKey): void {
   const legal = session.legal;
   const pl = legal?.placements.find((p) => p.tool === tool);
   if (!pl) { announce(T("outOfStock", { tool: toolName(tool) })); return; }
+  stopDrawing();
   app.selectedTool = tool;
   sfx("select");
   render.showGhost(tool);
@@ -322,11 +384,68 @@ export function selectTool(tool: ToolKey): void {
 }
 export function deselect(): void {
   app.selectedTool = null;
+  stopDrawing();
   render.hideGhost();
   render.setMountHighlight(false);
   lastCheck = null;
 }
+let drawingGuide: ui.Toast | null = null;
+function dismissDrawingGuide(): void {
+  drawingGuide?.dismiss();
+  drawingGuide = null;
+}
+function stopDrawing(): void {
+  app.drawMode = false;
+  app.stroke = null;
+  dismissDrawingGuide();
+  render.previewStroke(null);
+}
 function cancelInput(): void { deselect(); drag = null; app.showCursor = false; }
+export function drawingRemaining(): number {
+  const st = session.state;
+  return st?.options.allowDrawing ? SHAPE_LIMIT - (st.shapes?.length ?? 0) : 0;
+}
+export function selectDrawing(): void {
+  if (!inputOn() || drawingRemaining() <= 0) return;
+  const enable = !app.drawMode;
+  cancelInput();
+  app.drawMode = enable;
+  if (enable) {
+    const dc = session.dummyCenter;
+    app.cursor ??= { x: dc.x + 1, y: Math.max(0.4, dc.y + 0.5) };
+    const guide = app.level?.drawingGuide && drawingRemaining() === SHAPE_LIMIT ? T("rampPracticeGuide") : T("drawingGuide");
+    announce(guide);
+    drawingGuide = toast(guide, "info");
+  }
+}
+function startStroke(point: DrawPoint): void {
+  dismissDrawingGuide();
+  app.stroke = [point];
+}
+function strokePoint(point: DrawPoint): void {
+  const points = app.stroke;
+  if (!points) return;
+  const last = points[points.length - 1];
+  if (last && Math.hypot(last.x - point.x, last.y - point.y) < 0.05) return;
+  if (points.length === STROKE_LIMIT) {
+    for (let i = points.length - 2; i > 0; i -= 2) points.splice(i, 1);
+  }
+  points.push(point);
+  render.previewStroke(points, strokeTooWide(points[0]!, point));
+}
+function finishDrawing(): void {
+  const points = app.stroke;
+  app.stroke = null;
+  render.previewStroke(null);
+  if (!points) return;
+  if (points.length < 2) { announce(T("drawingGuide")); return; }
+  const result = session.draw(points);
+  if (result.accepted && result.kind) {
+    sfx("place");
+    announce(T(`shapePlaced.${result.kind}`));
+    if (drawingRemaining() <= 0) stopDrawing();
+  }
+}
 export function cycleTool(dir: number): void {
   const st = session.state;
   const avail = TOOL_ORDER.filter((t) => (st?.stock[t] ?? 0) > 0);
@@ -356,12 +475,23 @@ function runSkip(): void {
 }
 export function doUndo(): void {
   if (!inputOn()) return;
+  const drawing = app.drawMode;
   const r = session.undo();
   if (!r.accepted) showInvalid(r.reason ?? "no-undo");
-  else { render.resetTools(); deselect(); }
+  else { render.resetTools(); deselect(); app.drawMode = drawing && drawingRemaining() > 0; }
 }
 export function showHint(): void {
   if (!inputOn()) return;
+  if (app.level?.drawingGuide && drawingRemaining() === SHAPE_LIMIT) {
+    if (!app.drawMode) selectDrawing();
+    else {
+      const text = T("rampPracticeGuide");
+      announce(text);
+      dismissDrawingGuide();
+      drawingGuide = toast(text, "info");
+    }
+    return;
+  }
   const h = session.hint();
   if (!h) { announce(T("noHints")); toast(T("noHints"), "info"); return; }
   sfx("hint");
@@ -384,7 +514,8 @@ export function toggleMute(): void {
   toast(T(platform.options.muted ? "muted" : "soundOn"), "info");
 }
 function showInvalid(reason: string): void {
-  const text = invalidText(reason);
+  const text = reason === "stroke-too-wide" ? T("drawingTooWide", { n: MAX_SHAPE_WIDTH })
+    : reason === "invalid-stroke" ? T("drawingGuide") : invalidText(reason);
   announce(text);
   toast(text, "bad");
 }
@@ -405,6 +536,10 @@ export function updateGhost(pt: { x: number; y: number }, dragPt: { x: number; y
     if (mv) placePt = { x: mv.x, y: mv.y };
     const aim = dragPt ?? session.dummyCenter;
     angle = Math.atan2(aim.y - placePt.y, aim.x - placePt.x);
+  } else if (tool === "mouse" || tool === "critter") {
+    if (dragPt && dragPt.x < pt.x) angle = Math.PI;
+  } else if (tool === "trough") {
+    if (dragPt) angle = Math.atan2(dragPt.y - pt.y, dragPt.x - pt.x);
   } else if (def.placement !== "ground") {
     angle = dragPt ? Math.atan2(dragPt.y - pt.y, dragPt.x - pt.x) : Math.atan2(0.1, 1);
   }
@@ -429,7 +564,7 @@ function commitPlacement(startPt: { x: number; y: number }, endPt: { x: number; 
   if (!tool || !st) return;
   const def = Engine.TOOLS[tool];
   const chk = lastCheck ?? { ok: false, angle: 0, mountId: null };
-  let dx = 1, dy = 0.1;
+  let dx = 1, dy = tool === "trough" ? 0 : 0.1;
   if (def.placement === "mount") {
     const aim = wasDrag ? endPt : session.dummyCenter;
     const from = chk.ok ? { x: chk.x!, y: chk.y! } : startPt;
@@ -456,16 +591,23 @@ export function moveCursor(dxs: number, dys: number, fine: boolean): void {
   app.cursor = { x: app.cursor.x + dxs * step, y: app.cursor.y + dys * step };
   app.showCursor = true;
   hoverPt = null;
-  updateGhost(app.cursor);
+  if (app.drawMode) strokePoint(app.cursor);
+  else updateGhost(app.cursor);
 }
 export function keyConfirm(): void {
-  if (!inputOn() || !app.selectedTool) return;
+  if (!inputOn() || (!app.selectedTool && !app.drawMode)) return;
   const pt = app.cursor ?? session.dummyCenter;
+  if (app.drawMode) {
+    app.showCursor = true;
+    if (app.stroke) finishDrawing();
+    else startStroke(pt);
+    return;
+  }
   updateGhost(pt);
   commitPlacement(pt, pt, false);
 }
 function keyCancel(): void {
-  if (app.selectedTool) { deselect(); sfx("ui-drop"); }
+  if (app.selectedTool || app.drawMode) { deselect(); sfx("ui-drop"); }
   else pauseGame();
 }
 
@@ -481,6 +623,7 @@ onAction((e) => {
     return;
   }
   if (app.overlay || app.screen) {
+    if (a === "cancel" && app.results?.motionOpen) app.results.motionOpen = false;
     if (a === "cancel" && fresh() && app.screen && app.screen !== "title") later(back);
     return;
   }
@@ -494,7 +637,7 @@ onAction((e) => {
     return;
   }
   if (CURSOR[a]) {
-    if (!app.selectedTool) return;
+    if (!app.selectedTool && !app.drawMode) return;
     ui.setFocus(null);
     const [x, y] = CURSOR[a]!;
     held[a] = { at: clockMs, gamepad: e.source === "gamepad" };
@@ -518,7 +661,7 @@ onAction((e) => {
 });
 /** Held cursor keys repeat (the OS key repeat the browser build relied on); pad sticks move it smoothly. */
 function cursorRepeat(): void {
-  if (!inputOn() || !app.selectedTool) return;
+  if (!inputOn() || (!app.selectedTool && !app.drawMode)) return;
   let gx = 0, gy = 0;
   for (const [a, h] of Object.entries(held)) {
     const d = CURSOR[a];
@@ -532,42 +675,54 @@ function cursorRepeat(): void {
     const c = app.cursor ?? session.dummyCenter;
     app.cursor = { x: c.x + gx * DT * 4, y: c.y + gy * DT * 4 };
     app.showCursor = true;
-    updateGhost(app.cursor);
+    if (app.drawMode) strokePoint(app.cursor);
+    else updateGhost(app.cursor);
   }
 }
 
 // ------------------------------------------------------------------ pointer and touch on the playfield
-let drag: { startPt: { x: number; y: number }; px: number; py: number; aiming: boolean } | null = null;
+let drag: { startPt: DrawPoint; px: number; py: number; aiming: boolean; pointer: number } | null = null;
 let hoverPt: { x: number; y: number } | null = null;
 let lastTouch = -1e9;
-const queue: { kind: "down" | "move" | "up"; x: number; y: number; captured: boolean }[] = [];
+const queue: { kind: "down" | "move" | "up" | "cancel"; x: number; y: number; captured: boolean; pointer: number }[] = [];
 onTouch((e) => {
   lastTouch = now();
   if (e.control) return;
-  const kind = e.phase === "start" ? "down" : e.phase === "move" ? "move" : "up";
-  queue.push({ kind, x: e.x, y: e.y, captured: ui.pointerCaptured() });
+  const kind = e.phase === "start" ? "down" : e.phase === "move" ? "move" : e.phase === "cancel" ? "cancel" : "up";
+  queue.push({ kind, x: e.x, y: e.y, captured: ui.pointerCaptured(), pointer: e.id });
 });
 onPointerButton((e) => {
   if (e.button !== 0 || now() - lastTouch < 0.6) return;
-  queue.push({ kind: e.pressed ? "down" : "up", x: e.x, y: e.y, captured: ui.pointerCaptured() });
+  queue.push({ kind: e.pressed ? "down" : "up", x: e.x, y: e.y, captured: ui.pointerCaptured(), pointer: -1 });
 });
-onPointerMove((x, y) => { if (now() - lastTouch >= 0.6) queue.push({ kind: "move", x, y, captured: false }); });
+onPointerMove((x, y) => { if (now() - lastTouch >= 0.6) queue.push({ kind: "move", x, y, captured: false, pointer: -1 }); });
 const toWorld = (x: number, y: number): { x: number; y: number } | null => render.screenToWorld(x, y, frame().width, frame().height);
 function pointerInput(wasActive: boolean): void {
   const list = queue.splice(0);
   if (!wasActive || !inputOn()) { drag = null; return; }
   for (const p of list) {
+    if (drag && p.pointer !== drag.pointer) continue;
+    if (p.kind === "cancel") {
+      if (drag) {
+        drag = null;
+        app.stroke = null;
+        render.previewStroke(null);
+      }
+      continue;
+    }
     if (p.kind === "down") {
       if (p.captured || ui.pointerOver()) continue;
       const pt = toWorld(p.x, p.y);
       if (!pt) continue;
       ui.setFocus(null);
-      drag = { startPt: pt, px: p.x, py: p.y, aiming: false };
-      if (app.selectedTool) sfx("ui-drag-start");
+      drag = { startPt: pt, px: p.x, py: p.y, aiming: false, pointer: p.pointer };
+      if (app.drawMode) { startStroke(pt); app.showCursor = false; }
+      else if (app.selectedTool) sfx("ui-drag-start");
     } else if (p.kind === "move") {
       const pt = toWorld(p.x, p.y);
       if (!pt) continue;
-      if (drag && app.selectedTool) {
+      if (drag && app.drawMode) strokePoint(pt);
+      else if (drag && app.selectedTool) {
         if (Math.hypot(p.x - drag.px, p.y - drag.py) > 10 * frame().scale) drag.aiming = true;
         updateGhost(drag.startPt, pt);
       } else if (!drag && app.selectedTool && !ui.pointerOver()) { hoverPt = pt; app.showCursor = false; updateGhost(pt); }
@@ -575,7 +730,13 @@ function pointerInput(wasActive: boolean): void {
       const d = drag;
       drag = null;
       const pt = toWorld(p.x, p.y) ?? d.startPt;
-      if (app.selectedTool) commitPlacement(d.startPt, pt, d.aiming);
+      if (app.drawMode) { strokePoint(pt); finishDrawing(); }
+      else if (app.selectedTool) commitPlacement(d.startPt, pt, d.aiming);
+      else if (app.level?.tiltBench) {
+        const dx = p.x - d.px, dy = p.y - d.py;
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > frame().scale * 35) jostleBench("tilt", dx > 0 ? 1 : -1);
+        else if (Math.abs(dy) > frame().scale * 35) jostleBench("shake");
+      }
       else {
         // a tap on an armed tool triggers it
         const st = session.state!;
@@ -595,9 +756,20 @@ function pointerInput(wasActive: boolean): void {
 function onSessionEvent(ev: GameEvent): void {
   audio.event(ev, now());
   if (ev.t === "place") caption("place");
+  if (ev.t === "bench-tilt") caption(ev.direction === 0 ? "benchLevel" : ev.direction === 1 ? "benchRight" : "benchLeft");
+  if (ev.t === "bench-shake") caption("benchShake");
   if (ev.t === "trigger") caption("trigger");
   if (ev.t === "boing") caption("boing");
   if (ev.t === "bell") caption(ev.done ? "bellRung" : "bellTapped");
+  if (ev.t === "splash") caption("splash");
+  if (ev.t === "bubble-pop") caption("bubblePop");
+  if (ev.t === "balloon-pop") caption("balloonPop");
+  if (ev.t === "beam-miss") announce(T("beamMiss"));
+  if (ev.t === "inflating") caption("inflating");
+  if (ev.t === "water-flow") caption("waterFlow");
+  if (ev.t === "flyer-hoop") caption("flyerHoop");
+  if (ev.t === "mouse-wound") caption("mouseWound");
+  if (ev.t === "critter-woke") caption("critterWoke");
   if (ev.t === "goal") caption("goal");
   render.handleEvent(ev, session.state ? session.dummyCenter : null);
   switch (ev.t) {
@@ -768,6 +940,12 @@ onRender(__l10nRender((interp) => {
   const wasActive = inputOn();
   if (app.session && app.state === "active") session.interpAlpha = Math.max(0, Math.min(1, interp));
   else if (app.session) session.interpAlpha = 1;
+  const guideVisible = app.level?.optics
+    ? !session.state?.tools.some(tool => tool.status === "armed" || tool.beam?.popped)
+    : app.level?.placementGuide
+    ? (session.state?.tools.length ?? 0) < (app.level.flyerHoop ? app.level.placementGuide.length : 1)
+    : !!app.level?.drawingGuide && !app.stroke && !session.state?.shapes?.length;
+  render.showDrawingGuide(app.state === "active" && guideVisible);
   render.update(frameDt, f.width, f.height, app.session);
   drawScreens();
   for (const fn of pending.splice(0)) fn();

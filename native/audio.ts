@@ -35,9 +35,14 @@ export function sampleFor(ev: { t: string; [k: string]: unknown }): string | nul
     case "hint": return "hint-sparkle";
     case "select": return "tool-select";
     case "place": return "tool-place";
-    case "trigger": return ev.tool === "piston" ? "piston-wallop" : ev.tool === "fan" ? "dummy-launch" : null;
+    case "trigger": return ev.tool === "piston" ? "piston-wallop" : ev.tool === "fan" ? "dummy-launch" : ev.tool === "motor" ? "ui-toggle" : null;
     case "impact": if (ev.mat === 0) return "plush-thud"; if (ev.a === 0 && ev.b === -1) return "dummy-land"; return null;
     case "boing": return "boing-bounce";
+    case "water-released": case "water-flow": return "ui-toggle";
+    case "splash": return "plush-thud";
+    case "bubble-pop": return "ui-toggle";
+    case "balloon-pop": case "flyer-hoop": return "target-hit";
+    case "inflating": case "mouse-wound": case "critter-woke": return "ui-toggle";
     case "bell": return "target-hit";
     case "goal": return "star-ding";
     case "win-pending": return "ui-success";

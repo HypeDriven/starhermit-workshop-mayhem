@@ -1,0 +1,23 @@
+# viewport 390x844@1
+until 600 =Practice
+touch =Practice
+frames 40
+swipe 304 747 304 448 28
+until 500 =Critter Bench
+frames 18
+touch =Critter Bench
+until 600 Set the Hop Critter behind the dummy
+frames 30
+save critter-bench-start
+touch Hop Critter, 1 available
+frames 18
+swipe 37 500 131 500 20
+until 450 =Trigger Hop Critter
+frames 12
+save critter-bench-armed
+touch =Trigger Hop Critter
+until 450 The critter is hopping!
+frames 40
+save critter-bench-pushing
+until 900 =Motion chart
+save critter-bench-complete

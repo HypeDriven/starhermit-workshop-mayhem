@@ -1,0 +1,31 @@
+# viewport 390x844@3
+until 600 =Practice
+frames 20
+touch =Practice
+until 500 =Start practicing
+frames 18
+touch =Start practicing
+until 600 =Pause
+frames 330
+until 300 =Draw shape (3)
+frames 18
+touch =Draw shape (3)
+frames 18
+save drawing-controls-before
+swipe 47% 48% 66% 48% 22
+until 300 =Draw shape (2)
+frames 24
+save drawing-plank
+swipe 47% 43% 65% 36% 22
+until 300 =Draw shape (1)
+frames 24
+save drawing-ramp
+touch =↩ Undo
+until 300 =Draw shape (2)
+frames 24
+save drawing-after-undo
+swipe 13% 40% 87% 40% 26
+until 120 Too wide. Keep the ends within 6 m.
+expect =Draw shape (2)
+frames 12
+save drawing-width-limit

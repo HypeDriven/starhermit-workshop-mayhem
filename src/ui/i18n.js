@@ -33,6 +33,18 @@ const LEVEL_ID = /^([jct]\d+)(?:-practice-(easy|hard))?$/;
 export function levelName(lv) {
   if (!lv) return '';
   if (lv.daily) return t('dailyName', { date: new Date(lv.daily.day * 86400000).toISOString().slice(0, 10) });
+  if (lv.id === 'practice-ramp') return t('rampPractice');
+  if (lv.id === 'practice-belt') return t('beltPractice');
+  if (lv.id === 'practice-splash') return t('splashPractice');
+  if (lv.id === 'practice-bubble') return t('bubblePractice');
+  if (lv.id === 'practice-beam') return t('beamPractice');
+  if (lv.id === 'practice-lift') return t('liftPractice');
+  if (lv.id === 'practice-trough') return t('troughPractice');
+  if (lv.id === 'practice-tilt') return t('tiltPractice');
+  if (lv.id === 'practice-flight') return t('flightPractice');
+  if (lv.id === 'practice-mouse') return t('mousePractice');
+  if (lv.id === 'practice-critter') return t('critterPractice');
+  if (lv.secondWishFor) return t('secondWishStage', { name: tn('levels', lv.secondWishFor) });
   const m = LEVEL_ID.exec(lv.id || '');
   if (!m) return lv.name;
   const base = m[1].startsWith('t')
@@ -46,6 +58,17 @@ export function lessonTitle(lv) { return tn('lessons', lv.id, lv.name); }
 
 export function levelIntro(lv) {
   if (!lv?.intro) return '';
+  if (lv.id === 'practice-belt') return t('beltPracticeGuide');
+  if (lv.id === 'practice-splash') return t('splashPracticeGuide');
+  if (lv.id === 'practice-bubble') return t('bubblePracticeGuide');
+  if (lv.id === 'practice-beam') return t('beamPracticeGuide');
+  if (lv.id === 'practice-lift') return t('liftPracticeGuide');
+  if (lv.id === 'practice-trough') return t('troughPracticeGuide');
+  if (lv.id === 'practice-tilt') return t('tiltPracticeGuide');
+  if (lv.id === 'practice-flight') return t('flightPracticeGuide');
+  if (lv.id === 'practice-mouse') return t('mousePracticeGuide');
+  if (lv.id === 'practice-critter') return t('critterPracticeGuide');
+  if (lv.secondWishFor) return t('secondWishGuide');
   if (lv.daily) {
     const fam = DAILY_INTRO_KEYS[lv.intro];
     return fam ? tn('dailyIntros', fam, lv.intro) : lv.intro;

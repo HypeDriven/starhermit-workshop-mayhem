@@ -87,6 +87,9 @@ export function goalText(g) {
   switch (g.type) {
     case 'bell': return t('goal_bell', { speed: num(g.minSpeed ?? 1, 1) });
     case 'zone': return t('goal_zone');
+    case 'splash': return t('goal_splash');
+    case 'balloon': return t('goal_balloon');
+    case 'flyer': return t('goal_flyer');
     case 'distance': return t('goal_distance', { n: g.dist });
     case 'topple': return g.count > 1 ? t('goal_topple', { n: g.count }) : t('goal_topple1');
     case 'air': return t('goal_air', { s: num(g.ticks / 120, 1) });

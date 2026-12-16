@@ -16,6 +16,7 @@ export const MATERIALS = [
   { name: 'metal', rest: 0.45, fric: 0.995 },  // 2 bell, weight
   { name: 'rubber', rest: 1.35, fric: 0.998 }, // 3 boing pad (super-elastic)
   { name: 'stone', rest: 0.10, fric: 0.985 },  // 4 heavy scenery
+  { name: 'paper', rest: 0.07, fric: 0.96 },   // 5 light folded paper
 ];
 
 // Below this per-tick speed, velocity is extra-damped each tick. Kills
@@ -23,7 +24,7 @@ export const MATERIALS = [
 export const SLEEP_V2 = (0.60 * DT) * (0.60 * DT);
 export const SLEEP_DAMP = 0.70;
 
-export const MAT = { PLUSH: 0, WOOD: 1, METAL: 2, RUBBER: 3, STONE: 4 };
+export const MAT = { PLUSH: 0, WOOD: 1, METAL: 2, RUBBER: 3, STONE: 4, PAPER: 5 };
 
 // Particle flags
 export const PF_AIR = 1;        // no contact solved this tick
@@ -35,7 +36,7 @@ export function makeWorld() {
     constraints: [], // {a,b,rest,stiff}
     segments: [],    // {x1,y1,x2,y2,mat,boost} static lines (boost: extra normal velocity)
     circles: [],     // {x,y,r,mat,tag} static circles (tag e.g. 'bell:0')
-    fields: [],      // active force fields {kind:'fan'|'magnet', x,y,dx,dy,range,width,strength,ticksLeft}
+    fields: [],      // active fan, magnet, and water currents
     maxSpeed2: 0,    // max squared per-tick speed seen this tick (settle detection)
     events: [],      // drained by engine each tick
   };
@@ -77,13 +78,16 @@ export function stepWorld(w, tick) {
   const ps = w.particles;
   const n = ps.length;
   const noFields = w.fields.length === 0;
+  const lean = w.lean ?? 0;
+  const gravityDown = lean ? GRAVITY * Math.sqrt(1 - lean * lean) : GRAVITY;
   w.maxSpeed2 = 0;
 
   // integrate
   for (let i = 0; i < n; i++) {
     const p = ps[i];
     if (p.pinned) { p.px = p.x; p.py = p.y; p.flags = PF_AIR; continue; }
-    let ax = 0, ay = GRAVITY;
+    const paper = p.mat === MAT.PAPER;
+    let ax = lean ? -GRAVITY * lean : 0, ay = paper ? gravityDown * 0.17 : gravityDown;
     // force fields
     for (let f = 0; f < w.fields.length; f++) {
       const fld = w.fields[f];
@@ -98,10 +102,22 @@ export function stepWorld(w, tick) {
             const fall = 1 - along / fld.range;
             const flut = 1 + 0.18 * tri(tick + i * 7, 34);
             ax += fld.dx * fld.strength * fall * flut;
-            ay += fld.dy * fld.strength * fall * flut + 1.6 * fall; // slight lift
+            ay += fld.dy * fld.strength * fall * flut + (paper ? 3.4 : 1.6) * fall;
           }
         }
-      } else { // magnet: pull toward point, radial falloff, capped
+      } else if (fld.kind === 'current') {
+        const along = rx * fld.dx + ry * fld.dy;
+        const across = Math.abs(rx * fld.dy - ry * fld.dx);
+        const reach = fld.range * Math.min(1, (fld.duration - fld.ticksLeft + 1) / fld.reachTicks);
+        if (along > 0 && along < reach && across < fld.width) {
+          const contact = (1 - across / fld.width) * (1 - 0.4 * along / fld.range);
+          const vx = (p.x - p.px) / DT, vy = (p.y - p.py) / DT;
+          const flowSpeed = fld.speed - (vx * fld.dx + vy * fld.dy);
+          const force = fld.strength * contact * flowSpeed;
+          ax += fld.dx * force;
+          ay += fld.dy * force;
+        }
+      } else if (fld.kind === 'magnet') { // pull toward point, radial falloff, capped
         const d2 = rx * rx + ry * ry;
         if (d2 < fld.range * fld.range && d2 > 1e-9) {
           const d = Math.sqrt(d2);
@@ -110,8 +126,19 @@ export function stepWorld(w, tick) {
         }
       }
     }
-    const vx = (p.x - p.px) * AIR_DAMPING;
-    const vy = (p.y - p.py) * AIR_DAMPING;
+    let immersion = 0;
+    if (w.puddles) {
+      for (const water of w.puddles) {
+        if (p.x <= water.left || p.x >= water.right || p.y + p.r < water.base) continue;
+        const depth = water.base + water.depth - (p.y - p.r);
+        immersion = Math.max(immersion, Math.min(1, depth / (2 * p.r)));
+      }
+    }
+    const dryDamping = paper ? 0.9905 : AIR_DAMPING;
+    const damping = immersion > 0 ? dryDamping * (1 - 0.08 * immersion) : dryDamping;
+    ay += 11 * immersion;
+    const vx = (p.x - p.px) * damping;
+    const vy = (p.y - p.py) * damping;
     p.px = p.x; p.py = p.y;
     p.x += vx + ax * DT * DT;
     p.y += vy + ay * DT * DT;
@@ -120,7 +147,7 @@ export function stepWorld(w, tick) {
     // (so free-falling weights still plummet). Suspended during fields.
     const mvx = p.x - p.px, mvy = p.y - p.py;
     const dampable = p.mat === MAT.PLUSH || (p.flags & PF_CONTACT);
-    if (noFields && dampable && mvx * mvx + mvy * mvy < SLEEP_V2) {
+    if (noFields && !lean && dampable && mvx * mvx + mvy * mvy < SLEEP_V2) {
       p.px = p.x - mvx * SLEEP_DAMP;
       p.py = p.y - mvy * SLEEP_DAMP;
     }
@@ -221,6 +248,11 @@ function collideSegment(w, p, s, it) {
   } else { nx = dx / d; ny = dy / d; }
   p.x += nx * (p.r - d);
   p.y += ny * (p.r - d);
+  // The belt drives top contact even if a distance constraint pushes the
+  // particle onto it after the first solver iteration.
+  if (s.beltSpeed && ny > 0.5 && !(p.flags & PF_CONTACT)) {
+    p.px -= (s.beltSpeed * DT - (p.x - p.px)) * 0.25;
+  }
   p.flags |= PF_CONTACT;
   if (it !== 0) return; // velocity response once per tick
   const m = MATERIALS[s.mat];
@@ -293,6 +325,8 @@ export function cloneWorld(w) {
     segments: w.segments.map(s => ({ ...s })),
     circles: w.circles.map(c => ({ ...c })),
     fields: w.fields.map(f => ({ ...f })),
+    ...(w.puddles?.length ? { puddles: w.puddles.map(puddle => ({ ...puddle })) } : {}),
+    ...(w.lean ? { lean: w.lean } : {}),
     maxSpeed2: w.maxSpeed2,
     events: [],
   };

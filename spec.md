@@ -1,7 +1,7 @@
 # Workshop Mayhem — running specification
 
-**Genre:** physics toy · **Players:** 1 (asynchronous score comparison) · **Runs on:** the StarHermit engine 1.55.0
-(host API 1.55, `engine.minor=55`), natively in the StarHermit client and in browsers through the engine's web
+**Genre:** physics toy · **Players:** 1 (asynchronous score comparison) · **Runs on:** the StarHermit engine 1.62.0
+(host API 1.62, `engine.minor=62`), natively in the StarHermit client and in browsers through the engine's web
 runtime (`index.html` is the loader `npm run package` writes).
 
 ## 1. The game
@@ -49,6 +49,72 @@ Actions are rebindable in the runtime's Options (keys and pads).
 Pointer and touch: tap a tool in the tray, then tap or drag on the workshop to place and aim it (pistons snap to
 the nearest free mount, pads to floors); tap an armed tool or its ⚡ chip to trigger it. Presses the UI captures
 (`ui.pointerCaptured()`) never reach the workshop. With the keyboard, a mounted piston aims at the dummy.
+
+In Practice, select Draw shape and stroke across open bench space. A horizontal stroke makes a plank, a slanted one makes a ramp, and a U-shaped stroke makes a green enamel cup. The cyan trace turns coral when its endpoints are more than 6 m apart horizontally. Releasing an over-wide stroke explains the limit and leaves the shape stock intact. With a keyboard or pad, move the cursor, confirm to start a stroke, move along the path, and confirm to place it. Each round has three drawings. Undo restores the shape slot and the bench state when enabled. It keeps drawing selected if it was active. Drawings become fixed colliders and stay in Practice replays.
+
+Practice also offers Ramp Lab, a bench with a raised bell and one Wallop Piston. The first attempt shows two guide rings and explains how to draw the slope. A slope between the rings picks up the dummy after it drops from the ledge, carrying the same horizontal shot into the bell. Phone Practice keeps Draw, Undo, Hint, and Restart in fixed positions as bench actions become available.
+
+Belt Bench in Practice offers one motor and a conveyor with visible turning gears. Mount the motor
+on the shaft and aim along the belt before triggering it. The running belt carries the dummy by
+contact with its top surface. Reversing the aim reverses the belt. Carry the dummy into the circle
+to finish.
+
+Splash Bench in Practice starts with a solid Water Block and a Wallop Piston. Put the block on
+the chalk mark and trigger it to release a shallow puddle. The water slows bodies and gives
+submerged particles a small lift. Fire the piston to slide the dummy into the puddle and complete
+the goal with a splash.
+
+Bubble Bench in Practice supplies two Soap Bubbles. A triggered bubble pops once and
+pushes nearby free objects outward. The push gets weaker with distance. The player
+wins by moving the dummy into the bell, so a pop in the wrong place leaves the goal open.
+
+Beam Bench in Practice supplies three lenses. Place a lens in the lamp’s path and
+drag toward the balloon to aim it, then trigger the shot. A miss leaves the beam
+visible and lets the player try another lens at the same spot.
+
+Balloon Lift in Practice uses a flat balloon placed beneath the dummy. Triggering it
+inflates the balloon over a few seconds and raises the collision surface. The dummy
+has to stay inside the upper ring to finish the bench.
+
+Current Bench in Practice gives the player an aimable Water Trough. Trigger it to
+send a short stream across the bench. Objects caught in the stream move with the
+current. The dummy has to reach the bell fast enough to ring it.
+
+Mouse Bench in Practice gives the player a wind-up mouse. Place it behind the
+dummy and drag toward the bell to aim. Wind it up and the mouse walks across the
+bench, pushing the dummy as they touch. Undo restores the mouse and dummy to
+their earlier positions.
+
+Tilt Bench in Practice lets the player swipe sideways to slope the bench and swipe
+vertically to shake it. The controls can also be activated from the action row.
+Level bench cancels the slope, and Undo restores the previous bench and dummy.
+Move the dummy across the raised lip and into the ring.
+
+Paper Flight starts a folded plane on a perch. Aim and fire two fans in sequence
+to carry it through the overhead hoop. The paper falls more slowly than the
+dummy and reacts to each gust. Only the plane can score at the hoop.
+
+Critter Bench puts a Hop Critter in the Practice stock. A critter is set on the floor like the Push Mouse and
+points left or right. Asleep, it is a fixed plush perch the dummy can land on or bounce off. Woken, it hops forward
+about every half second for a few seconds, shoving whatever it lands against. The dummy is the only actor that can
+score the bell, so a critter pointed away rings nothing.
+
+Practice rounds can be shared. **Share bench** (the pause menu, and the results screen of a Practice round) copies a
+bench code, `WMB1|<bench or stage id>|<difficulty>|<goal 1/0>|<tool,x,y,dx,dy,mount;...>`, to the clipboard, or shows
+it in a toast when the clipboard is unavailable, and keeps the last eight codes in the profile's `benches` document.
+Practice's **Share or load a bench** screen takes a pasted code (**Load bench**), lists the saved ones, and offers
+**Free run** on the chosen Practice stage. Loading places each tool through the normal validated commands, so a code
+cannot create a state the rules would refuse; a code that does not parse is refused with a message. A free run clears
+the goal: the round ends once every placed tool has run and the bench has settled, and it records no score.
+
+After clearing Wake the Dummy, the results and Journey map offer its second
+wish. This replay adds a chalk circle. Land in it after ringing the bell to
+record the optional wish. Regular stage results, stars and ranked scores
+continue to use the original setup.
+
+The results screen opens a motion chart for the dummy's centre speed and rise above its
+starting height. It plots peaks over small intervals of simulated time, including during
+Settle. Undo restores the chart to the same point as the bench.
 
 ## 3. Presentation
 
@@ -126,9 +192,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 <!-- regional-localization:end -->
 
-## Engine 1.55.0
+## Engine 1.62.0
 
-Browser play uses the StarHermit 1.55.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses the StarHermit 1.62.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 The help screen replays through retained native UI while its contents, options, layout and key bindings are unchanged.
 
@@ -138,4 +204,4 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
-On engine 1.55.0 (host API minor 55), slow devices get the engine's resolution and quality budget at the lowest graphics levels.
+On engine 1.62.0 (host API minor 62), slow devices get the engine's resolution and quality budget at the lowest graphics levels.

@@ -1,0 +1,20 @@
+# viewport 390x844@1
+until 600 =Practice
+touch =Practice
+until 500 =Bubble Bench
+frames 20
+touch =Bubble Bench
+until 600 Put the Soap Bubble on the chalk mark
+frames 36
+save bubble-bench-start
+touch Soap Bubble, 2 available
+frames 18
+touch 47 492
+until 300 =Trigger Soap Bubble
+frames 12
+save bubble-bench-armed
+touch =Trigger Soap Bubble
+until 300 Pop!
+save bubble-bench-pop
+until 720 =Motion chart
+save bubble-bench-complete

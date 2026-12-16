@@ -6,7 +6,7 @@
 
 import {
   createGame, applyCommand, step, legalActions, isTerminal, finalScore,
-  makeCommandId, summarize, dummyCenter, TOOLS, RULES_VERSION,
+  makeCommandId, summarize, dummyCenter, TOOLS, RULES_VERSION, WIN_SETTLE_TICKS,
 } from '../rules/engine.js';
 import { hashState, cloneState } from '../rules/serialize.js';
 import { starsFor } from '../rules/scoring.js';
@@ -20,6 +20,11 @@ import { evaluateAchievements, achievementContext, emptyAchievementDoc, ACHIEVEM
 import { DT } from '../rules/physics.js';
 
 const BUILD = '1.0.0';
+
+function beginMotion(state) {
+  const interval = Math.max(1, Math.ceil((state.options.maxTicks + WIN_SETTLE_TICKS) / 120));
+  return { interval, baseY: dummyCenter(state).y, samples: [] };
+}
 
 export class SessionController {
   constructor({ platform, onEvent }) {
@@ -41,11 +46,11 @@ export class SessionController {
     this.startedAt = 0;
   }
 
-  start(level, { mode = 'journey', allowUndo = false, seed = null } = {}) {
+  start(level, { mode = 'journey', allowUndo = false, seed = null, allowDrawing = false } = {}) {
     this.level = level;
     this.mode = mode;
-    this.state = createGame(level, { mode, allowUndo, seed: seed ?? level.seed });
-    this.envelope = createEnvelope({ level, seed: seed ?? level.seed, mode, build: BUILD });
+    this.state = createGame(level, { mode, allowUndo, allowDrawing, seed: seed ?? level.seed });
+    this.envelope = createEnvelope({ level, seed: seed ?? level.seed, mode, build: BUILD, allowDrawing, allowUndo });
     this.accumulator = 0;
     this.paused = false;
     this.undoStack = [];
@@ -56,6 +61,7 @@ export class SessionController {
     // settle the world to its natural rest before the player acts
     let guard = 0;
     while (!this.state.settled && this.state.phase !== 'terminal' && guard++ < 3600) step(this.state);
+    this.state.motion = beginMotion(this.state);
     this._capturePrev();
     return this.state;
   }
@@ -63,6 +69,7 @@ export class SessionController {
   resume(snap) {
     const { state, envelope } = restoreSession(snap, this.level);
     this.state = state;
+    this.state.motion ??= beginMotion(state);
     this.envelope = envelope;
     this.finished = null;
     this._capturePrev();
@@ -85,6 +92,19 @@ export class SessionController {
     return result;
   }
 
+  draw(stroke) {
+    if (!this.state || this.finished) return { accepted: false, reason: 'no-session' };
+    const snapshot = this.state.options.allowUndo ? JSON.parse(JSON.stringify(this.snapshot())) : null;
+    const cmd = { id: makeCommandId('d'), type: 'draw', stroke };
+    const result = recordCommand(this.state, this.envelope, cmd);
+    if (result.accepted && snapshot) {
+      this.undoStack.push(snapshot);
+      if (this.undoStack.length > 24) this.undoStack.shift();
+    }
+    this._afterCommand(result);
+    return result;
+  }
+
   trigger(toolId) {
     if (!this.state || this.finished) return { accepted: false, reason: 'no-session' };
     this._pushUndo();
@@ -92,6 +112,18 @@ export class SessionController {
     const result = recordCommand(this.state, this.envelope, cmd);
     if (!result.accepted) this.undoStack.pop();
     else this._tutorialEvent({ do: 'trigger', tool: this.state.tools.find(t => t.id === toolId)?.type });
+    this._afterCommand(result);
+    return result;
+  }
+
+  jostle(gesture, direction = 0) {
+    if (!this.state || this.finished || this.paused) return { accepted: false, reason: 'no-session' };
+    const snapshot = this.state.options.allowUndo ? JSON.parse(JSON.stringify(this.snapshot())) : null;
+    const result = recordCommand(this.state, this.envelope, { id: makeCommandId('j'), type: 'jostle', gesture, direction });
+    if (result.accepted && snapshot) {
+      this.undoStack.push(snapshot);
+      if (this.undoStack.length > 24) this.undoStack.shift();
+    }
     this._afterCommand(result);
     return result;
   }
@@ -117,7 +149,7 @@ export class SessionController {
 
   restart() {
     if (!this.level) return;
-    this.start(this.level, { mode: this.mode, allowUndo: this.state?.options.allowUndo });
+    this.start(this.level, { mode: this.mode, allowUndo: this.state?.options.allowUndo, allowDrawing: this.state?.options.allowDrawing });
     this.onEvent({ t: 'restart' });
   }
 
@@ -136,7 +168,9 @@ export class SessionController {
 
   _afterCommand(result) {
     for (const ev of result.events || []) this.onEvent(ev);
-    if (!result.accepted) this.onEvent({ t: 'invalid', reason: result.reason });
+    if (!result.accepted && !result.events?.some(ev => ev.t === 'invalid')) {
+      this.onEvent({ t: 'invalid', reason: result.reason });
+    }
   }
 
   _tutorialEvent(cmd) {
@@ -241,6 +275,8 @@ export class SessionController {
     const score = finalScore(this.state);
     const stars = starsFor(this.level, score);
     const summary = summarize(this.state);
+    const secondWishComplete = this.level.secondWishFor && score.primaryComplete
+      && this.state.goals.some(goal => goal.secondWish && goal.done);
     this.finished = {
       levelId: this.level.id,
       mode: this.mode,
@@ -248,10 +284,12 @@ export class SessionController {
       score,
       stars,
       ticks: this.state.tick,
+      motion: this.state.motion.samples,
       summary,
       envelope: this.envelope,
       sessionId: this.sessionId,
       elapsedMs: Date.now() - this.startedAt,
+      ...(this.level.secondWishFor ? { secondWishComplete: !!secondWishComplete } : {}),
     };
     this._persist();
     this.onEvent({ t: 'results', results: this.finished });
@@ -263,6 +301,7 @@ export class SessionController {
     prog.totals.plays++;
     const completed = r.score.primaryComplete;
     if (completed) prog.totals.completions++;
+    if (r.secondWishComplete) (prog.secondWishes ??= {})[this.level.secondWishFor] = true;
     if (this.mode === 'journey' || this.mode === 'challenge' || this.mode === 'learn') {
       const prev = prog.stars[r.levelId] || 0;
       if (r.stars > prev) {

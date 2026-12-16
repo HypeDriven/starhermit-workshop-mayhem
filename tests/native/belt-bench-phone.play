@@ -1,0 +1,22 @@
+# viewport 390x844@3
+until 600 =Practice
+frames 20
+touch =Practice
+until 500 =Belt Bench
+frames 18
+touch =Belt Bench
+until 600 Mount the motor on the shaft.
+frames 45
+save belt-before
+touch Belt Motor, 1 available
+frames 18
+swipe 34 499 99 499 20
+until 300 =Trigger Belt Motor
+frames 18
+save belt-mounted
+touch =Trigger Belt Motor
+frames 78
+save belt-running
+until 1000 =Motion chart
+frames 18
+save belt-complete

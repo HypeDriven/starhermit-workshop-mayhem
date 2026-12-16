@@ -1,0 +1,21 @@
+# viewport 390x844@1
+until 600 =Practice
+touch =Practice
+until 500 =Balloon Lift
+frames 20
+touch =Balloon Lift
+until 600 Place the flat balloon under the dummy
+frames 36
+save lift-bench-start
+touch Lift Balloon, 1 available
+frames 18
+touch 82 500
+until 300 =Trigger Lift Balloon
+frames 12
+save lift-bench-flat
+touch =Trigger Lift Balloon
+until 300 Inflating
+frames 75
+save lift-bench-rising
+until 720 =Motion chart
+save lift-bench-complete

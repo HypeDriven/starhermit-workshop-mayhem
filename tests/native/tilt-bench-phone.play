@@ -1,0 +1,20 @@
+# viewport 390x844@1
+until 600 =Practice
+touch =Practice
+frames 40
+swipe 304 735 304 495 22
+until 500 =Tilt Bench
+frames 18
+touch =Tilt Bench
+until 600 Swipe sideways to tip the bench
+frames 24
+save tilt-bench-start
+swipe 91 357 225 357 18
+until 300 Bench tipped right
+frames 60
+save tilt-bench-lean
+swipe 184 389 184 315 16
+frames 6
+save tilt-bench-shake
+until 900 =Motion chart
+save tilt-bench-complete

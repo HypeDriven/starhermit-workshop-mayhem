@@ -1,0 +1,57 @@
+# The same horizontal piston shot misses the raised bell without a ramp,
+# then wins once a finger draws the slope between the two marked points.
+# viewport 390x844@3
+until 600 =Practice
+frames 20
+touch =Practice
+until 500 =Ramp Lab
+frames 18
+touch =Ramp Lab
+until 600 =Pause
+frames 330
+until 120 Join the two marks to draw a ramp.
+save ramp-lab-first-guide
+touch Wallop Piston, 1 available
+frames 18
+swipe 17.58 447.81 85.53 447.81 20
+until 300 =Trigger Wallop Piston
+frames 18
+touch =Trigger Wallop Piston
+until 1200 Time up
+frames 30
+save ramp-lab-missed
+touch =Motion chart
+until 120 Peak speed
+until 120 Peak rise
+frames 15
+save ramp-lab-miss-motion
+touch =← Back
+until 120 Time up
+touch =🔁 Retry
+until 600 =Pause
+frames 330
+touch =Draw shape (3)
+until 120 Join the two marks to draw a ramp.
+frames 18
+save ramp-lab-marks
+swipe 104.96 492.25 248.37 479.35 26
+until 300 =Draw shape (2)
+frames 24
+save ramp-lab-drawn
+touch Wallop Piston, 1 available
+frames 18
+swipe 17.58 447.81 85.53 447.81 20
+until 300 =Trigger Wallop Piston
+frames 18
+touch =Trigger Wallop Piston
+until 1000 Goal complete!
+until 720 =Motion chart
+frames 18
+save ramp-lab-complete
+touch =Motion chart
+until 120 Peak speed
+until 120 Peak rise
+frames 15
+save ramp-lab-win-motion
+touch =← Back
+until 120 Goal complete!

@@ -34,7 +34,7 @@ import { frame } from "starhermit:engine";
 import { bindings, requestRebind } from "starhermit:input";
 import * as draw from "starhermit:draw";
 import * as ui from "starhermit:ui";
-import { Achievements, Engine, Stages, Themes, Tutorials, type Goal, type Level, type ToolKey } from "./game.ts";
+import { Achievements, Bench, Engine, PracticeBenches, Stages, Themes, Tutorials, type Goal, type Level, type MotionSample, type ToolKey } from "./game.ts";
 import {
   T, achDesc, achName, bindingLabel, chapterName, goalProgressLabel, lessonTitle, levelIntro, levelName, objectiveText, reasonText,
   stepText, themeBlurb, themeName, toolBlurb, toolName, toolShort, num,
@@ -42,9 +42,9 @@ import {
 import * as platform from "./platform.ts";
 import * as render from "./render.ts";
 import {
-  TOOL_ORDER, achievementsDoc, app, back, cameraReset, copyInvite, dailyLevel, doSkip, doUndo, fresh, later, leaveRound, nextLabel,
-  nextStage, pauseGame, progression, replayTutorials, restartRound, resultsLine, resumeGame, retryStage, route, selectTool, setDisplayName,
-  setTheme, showHint, shownName, sfx, signIn, startDaily, startPractice, startStage, triggerFirst, triggerTool, profile, type ScreenName,
+  TOOL_ORDER, achievementsDoc, app, back, cameraReset, copyInvite, dailyLevel, doSkip, doUndo, drawingRemaining, fresh, later, leaveRound, nextLabel,
+  jostleBench, nextStage, pauseGame, progression, replayTutorials, restartRound, resultsLine, resumeGame, retryStage, route, selectDrawing, selectTool, setDisplayName,
+  setTheme, showHint, shownName, sfx, signIn, startBeamPractice, startBeltPractice, startBubblePractice, startDaily, startFlightPractice, startLiftPractice, startMousePractice, startCritterPractice, shareBench, loadBench, startFreeRun, savedBenches, benchCodeForRound, startPractice, startRampPractice, startSecondWish, startSplashPractice, startStage, startTiltPractice, startTroughPractice, triggerFirst, triggerTool, profile, type ScreenName,
 } from "./main.ts";
 import { token } from "./style.ts";
 
@@ -76,7 +76,10 @@ function button(b: Btn): boolean {
   if (b.content) opts.content = b.content;
   else if (b.width != null && buttonWidth(b.text, style) > b.width) {
     const inner = b.width - 34;
-    opts.content = () => { ui.style(__l10nStyle("wrap")).paragraph(b.text, Math.max(20, inner)); };
+    opts.content = () => {
+      const ink = style === "btn-primary" ? { text: { color: "#241703", weight: "bold" as const } } : {};
+      ui.style(__l10nStyle("wrap"), __l10nStyle(ink)).paragraph(b.text, Math.max(20, inner));
+    };
   } else if (b.name && b.name !== b.text) opts.content = () => { ui.label(b.text); };
   const s: ui.Style = {};
   if (b.width != null) s.width = b.width;
@@ -140,7 +143,7 @@ function drawScreensImmediate(): void {
 }
 
 // ------------------------------------------------------------------ HUD (hud.js)
-const TOOL_ICONS: Record<ToolKey, string> = { piston: "🥊", pad: "🟢", fan: "🌀", magnet: "🧲", weight: "🏋️" };
+const TOOL_ICONS: Record<ToolKey, string> = { piston: "🥊", pad: "🟢", fan: "🌀", magnet: "🧲", weight: "🏋️", motor: "⚙️", water: "💧", bubble: "○", lens: "◈", lifter: "↑", trough: "≈", mouse: "»", critter: "🐥" };
 function progress01(g: Goal): number {
   switch (g.type) {
     case "bell": return g.done ? 1 : Math.min(0.99, g.best / (g.minSpeed ?? 1));
@@ -209,6 +212,18 @@ function hud(L: Layout): void {
     if (L.land) ui.column("status-card", body, { style: "card-tight", spacing: 4, align: "center" });
     else ui.row("status-card", body, { style: "card-tight", spacing: L.phone ? 8 : 14, align: "center" });
   });
+  const specialBench = level.belt || level.splashLab || level.placementGuide || level.tiltBench || level.secondWishFor;
+  const beamRetry = level.optics && st.tools.length > 0
+    && st.tools.every(tool => tool.beam && !tool.beam.popped);
+  const benchHint = beamRetry ? T("beamMiss") : specialBench ? levelIntro(level)
+    : level.drawingGuide && !st.shapes?.length ? T("rampPracticeGuide") : "";
+  if (benchHint && app.state === "active" && !app.drawMode && (!st.tools.length || beamRetry || (level.flyerHoop && st.tools.length < 2))) {
+    const width = Math.min(420, L.lw - 32);
+    const y = Math.max(top.y + top.height, right.y + right.height) / L.sc - L.sa.top / L.sc + 8;
+    ui.place("ramp-guide", { anchor: "top", y }, () => {
+      ui.column("ramp-guide-card", () => para(benchHint, width - 38, "tutorial-text"), { style: "card-accent2", width });
+    });
+  }
   // tutorial card
   if (app.mode === "learn" && level.tutorial) {
     const steps = level.tutorial.steps;
@@ -231,7 +246,8 @@ function hud(L: Layout): void {
   const f = frame();
   if (legal && app.state === "active") {
     for (const t of legal.triggers) {
-      const p = render.worldToScreen(t.x, t.y + 0.55, 0, f.width, f.height);
+      const chipHeight = t.type === "bubble" || t.type === "lifter" ? 0.94 : 0.55;
+      const p = render.worldToScreen(t.x, t.y + chipHeight, 0, f.width, f.height);
       if (p.behind) continue;
       const cx = Math.max(0, Math.min(L.lw - 44, (p.x - L.sa.left) / L.sc - 22)), cy = Math.max(0, Math.min(L.lh - 44, (p.y - L.sa.top) / L.sc - 22));
       ui.place(`chip-${t.toolId}`, { anchor: "top-start", x: cx, y: cy }, () => {
@@ -240,7 +256,7 @@ function hud(L: Layout): void {
     }
   }
   // the cursor ring (#crosshair) at the ghost / virtual cursor
-  if (app.selectedTool && app.cursor && app.state === "active") {
+  if ((app.selectedTool || (app.drawMode && app.showCursor)) && app.cursor && app.state === "active") {
     const p = render.worldToScreen(app.cursor.x, app.cursor.y, 0.3, f.width, f.height);
     paint("crosshair", L, p.x - 14 * L.sc, p.y - 14 * L.sc, 28 * L.sc, 28 * L.sc, (r) => {
       const c = token("accent-2"), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
@@ -254,10 +270,12 @@ function hud(L: Layout): void {
   const toolW = L.land ? 52 : L.phone ? 56 : 64;
   const showNames = !L.land;
   const tray = (): void => {
+    if (level.tiltBench) return;
     ui.row("tool-tray", () => {
       let keyIdx = 0;
       for (const tool of TOOL_ORDER) {
         const count = level.tools[tool] ?? 0;
+        if (specialBench ? count === 0 : tool === "motor" || tool === "water" || tool === "bubble" || tool === "lens" || tool === "lifter" || tool === "trough" || tool === "mouse" || tool === "critter") continue;
         const n = st.stock[tool] ?? 0;
         const k = count ? keyText(`tool${++keyIdx}`) : "";
         const name = n > 0 ? T("toolAvailable", { tool: toolName(tool), n }) : T("toolOut", { tool: toolName(tool) });
@@ -286,19 +304,47 @@ function hud(L: Layout): void {
     }, { style: "card-tight", spacing: L.phone ? 6 : 8, align: "center" });
   };
   const armed = legal?.triggers.length ?? 0;
-  const acts: Btn[] = [];
+  const shapesLeft = drawingRemaining();
   const kb = (a: string): string => { const k = keyText(a); return k && !L.phone ? `  ${k}` : ""; };
-  if (armed > 0) acts.push({ id: "btn-trigger", text: (armed > 1 ? T("triggerArmed", { n: armed }) : T("trigger")) + kb("trigger"), style: "btn-primary", act: triggerFirst });
-  if (legal?.skip) acts.push({ id: "btn-skip", text: T("settle") + kb("skip"), act: doSkip });
-  if (legal?.undo) acts.push({ id: "btn-undo", text: T("undo") + kb("undo"), act: doUndo });
-  acts.push({ id: "btn-hint", text: T("hint") + kb("hint"), act: showHint });
-  acts.push({ id: "btn-restart", text: T("restart") + kb("restart"), act: restartRound });
+  const drawing: Btn = { id: "btn-draw", text: T("drawShape", { n: shapesLeft }),
+    style: app.drawMode ? "btn-primary" : "btn", selected: app.drawMode, act: selectDrawing };
+  const trigger: Btn = { id: "btn-trigger", text: (armed > 1 ? T("triggerArmed", { n: armed }) : T("trigger")) + kb("trigger"),
+    style: armed > 0 ? "btn-primary" : "btn", act: triggerFirst };
+  const settle: Btn = { id: "btn-skip", text: T("settle") + kb("skip"), act: doSkip };
+  const undo: Btn = { id: "btn-undo", text: T("undo") + kb("undo"), act: doUndo };
+  const hint: Btn = { id: "btn-hint", text: T("hint") + kb("hint"), act: showHint };
+  const restart: Btn = { id: "btn-restart", text: T("restart") + kb("restart"), act: restartRound };
   const off = app.state !== "active";
-  for (const a of acts) a.disabled = off;
+  const actions: [Btn, boolean][] = [
+    [drawing, shapesLeft > 0], [trigger, armed > 0], [settle, !!legal?.skip], [undo, !!legal?.undo], [hint, !level.tiltBench], [restart, true],
+  ];
+  if (level.tiltBench) actions.unshift(
+    [{ id: "bench-left", text: T("benchTiltLeft"), act: () => jostleBench("tilt", -1) }, true],
+    [{ id: "bench-level", text: T("benchLevel"), act: () => jostleBench("tilt", 0) }, true],
+    [{ id: "bench-right", text: T("benchTiltRight"), act: () => jostleBench("tilt", 1) }, true],
+    [{ id: "bench-shake", text: T("benchShake"), act: () => jostleBench("shake") }, true],
+  );
+  const acts = actions
+    .filter(([action, available]) => available || (level.tiltBench && (action === undo || action === settle)))
+    .map(([action, available]) => ({ ...action, disabled: off || !available }));
   if (L.phone) {
     ui.place("hud-bottom", { anchor: "bottom", y: pad }, () => {
       ui.column("hud-bottom-col", () => {
-        flow("context-actions", acts, L.lw - 2 * pad, 6, "center");
+        const width = L.lw - 2 * pad;
+        if (st.options.allowDrawing) {
+          const gap = 6, usable = width - 2 * gap;
+          const drawWidth = Math.round(usable * 0.43);
+          const actionWidth = (usable - drawWidth) / 2;
+          const height = 54;
+          const actionRow = (id: string, items: Btn[]): void => {
+            ui.row(id, () => items.forEach((item, i) => button({
+              ...item, width: i ? actionWidth : drawWidth, height,
+              disabled: off || !acts.some(b => b.id === item.id),
+            })), { width, spacing: gap });
+          };
+          actionRow("drawing-actions", [drawing, undo, hint]);
+          actionRow("bench-actions", [trigger, settle, restart]);
+        } else flow("context-actions", acts, width, 6, "center");
         tray();
       }, { spacing: 8, align: "center", width: L.lw - 2 * pad });
     });
@@ -333,6 +379,7 @@ function pausePanel(L: Layout): void {
       para(T("paused"), inner, "h1", "pause-h");
       button({ id: "btn-resume", text: T("resume"), style: "mega", width: inner, act: resumeGame });
       button({ id: "btn-pause-restart", text: T("restartRound"), width: inner, act: restartRound });
+      if (app.mode === "practice" && benchCodeForRound()) button({ id: "btn-pause-share", text: T("benchShare"), width: inner, act: shareBench });
       button({ id: "btn-pause-settings", text: T("settingsBtn"), width: inner, act: () => route("settings") });
       button({ id: "btn-pause-help", text: T("helpBtn"), width: inner, act: () => route("help") });
       button({ id: "btn-leave", text: T("leaveRound"), style: "btn-danger", width: inner, act: leaveRound });
@@ -344,6 +391,10 @@ function resultsPanel(L: Layout): void {
   const ctx = app.results;
   if (!ctx) return;
   const r = ctx.results, c = r.score.components, won = r.score.primaryComplete;
+  if (ctx.motionOpen && r.motion?.length) {
+    motionPanel(L, r.motion, r.ticks, () => { ctx.motionOpen = false; });
+    return;
+  }
   const twoCol = L.land;
   const w = twoCol ? Math.min(46 * 16, L.lw - 16) : Math.min(34 * 16, L.lw - 24);
   const maxH = L.lh - 16;
@@ -370,11 +421,19 @@ function resultsPanel(L: Layout): void {
           ui.row(`ach-un-${i}`, () => ui.column(`ach-un-${i}-c`, () => ui.style(__l10nStyle("small")).label(`🏅 ${achName(a.key)}`), { style: "ach-unlock" }), { width: iw, justify: "center" });
         }
         if (ctx.cmp) para(T(ctx.cmp.key, ctx.cmp.vars), iw, ctx.cmp.muted ? "muted" : "compare", "results-compare");
+        if (r.secondWishComplete !== undefined) {
+          para(T(r.secondWishComplete ? "secondWishDone" : "secondWishMissed"), iw, r.secondWishComplete ? "compare" : "muted", "results-second-wish");
+        }
         const lb = resultsLine(ctx);
         if (lb) para(lb, iw, "muted", "results-lb");
       };
       const actions = (iw: number): void => {
         button({ id: "btn-next", text: won ? nextLabel(r) : T("retry"), style: "mega", width: iw, act: () => { app.overlay = null; if (won) nextStage(r); else retryStage(); } });
+        if (won && r.mode === "journey" && r.levelId === Stages.SECOND_WISH_STAGE.secondWishFor) {
+          button({ id: "btn-second-wish", text: T("secondWishTry"), width: iw, act: () => startSecondWish(r.levelId) });
+        }
+        if (r.motion?.length) button({ id: "btn-motion", text: T("motionChart"), width: iw, act: () => { ctx.motionOpen = true; } });
+        if (r.mode === "practice") button({ id: "btn-share-bench", text: T("benchShare"), width: iw, act: shareBench });
         button({ id: "btn-retry", text: T("retry"), width: iw, act: () => { app.overlay = null; retryStage(); } });
         button({ id: "btn-map", text: T("stagesBtn"), width: iw, act: () => route(r.mode === "challenge" ? "challenge" : "journey") });
         button({ id: "btn-title", text: T("titleBtn"), width: iw, act: () => route("title") });
@@ -400,6 +459,37 @@ function resultsPanel(L: Layout): void {
   });
 }
 
+function motionPanel(L: Layout, samples: MotionSample[], ticks: number, back: () => void): void {
+  const width = Math.min(460, L.lw - 24);
+  const inner = width - 40;
+  const height = L.land ? 34 : 65;
+  const title = T("motionChart");
+  ui.dialog(title, "", true, () => {
+    ui.column("motion-panel", () => {
+      para(title, inner, "h1");
+      const plot = (metric: "speed" | "height", color: string, key: string, unit: string): void => {
+        const peak = samples.reduce((value, sample) => Math.max(value, sample[metric]), 0);
+        para(`${T(key)} · ${num(peak, 1)} ${unit}`, inner, "muted");
+        ui.widget("", { role: "none", size: { width: inner, height }, draw: (r, ws) => {
+          const scale = Math.max(peak, 0.1);
+          const xmax = Math.max(1, ticks);
+          const path = samples.map((sample, i) => {
+            const x = sample.tick / xmax * r.width;
+            const y = (1 - sample[metric] / scale) * (r.height - 4 * ws.scale) + 2 * ws.scale;
+            return `${i === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`;
+          }).join(" ");
+          draw.line(r.x, r.y + r.height, r.x + r.width, r.y + r.height, token("ink-dim"), ws.scale);
+          draw.path(path, r.x, r.y, { stroke: color, lineWidth: 2 * ws.scale, lineCap: "round", lineJoin: "round" });
+        } });
+      };
+      plot("speed", token("accent-2"), "motionSpeed", "m/s");
+      plot("height", token("accent"), "motionHeight", "m");
+      para(`${T("th_time")} · 0–${num(ticks / 120, 1)} s`, inner, "muted");
+      button({ id: "btn-motion-back", text: T("back"), width: inner, act: back });
+    }, { style: "overlay", width, spacing: 8 });
+  });
+}
+
 // ------------------------------------------------------------------ full-page screens
 function fullScreen(L: Layout): void {
   const cw = Math.min(app.screen === "title" ? 30 * 16 : wideScreens.has(app.screen!) ? 72 * 16 : narrowScreens.has(app.screen!) ? 34 * 16 : 62 * 16, L.lw - (L.phone ? 24 : 40));
@@ -420,7 +510,7 @@ function fullScreen(L: Layout): void {
   });
 }
 const wideScreens = new Set<ScreenName>(["journey", "boards", "cosmetics", "help", "settings"]);
-const narrowScreens = new Set<ScreenName>(["profile", "practice", "daily"]);
+const narrowScreens = new Set<ScreenName>(["profile", "practice", "daily", "bench"]);
 function buildScreen(w: number, L: Layout): void {
   switch (app.screen) {
     case "title": titleScreen(w, L); break;
@@ -428,6 +518,7 @@ function buildScreen(w: number, L: Layout): void {
     case "journey": journeyScreen(w); break;
     case "learn": learnScreen(w, L); break;
     case "practice": practiceScreen(w); break;
+    case "bench": benchScreen(w); break;
     case "challenge": challengeScreen(w, L); break;
     case "daily": dailyScreen(w); break;
     case "boards": boardsScreen(w); break;
@@ -498,6 +589,11 @@ function journeyScreen(w: number): void {
   const p = progression();
   heading(T("journey"), w, "journey-h");
   para(T("journeyStats", { stars: p.totalStars, done: Object.values(p.stars).filter((s) => s > 0).length, total: Stages.JOURNEY.length }), w, "muted", "journey-stats");
+  const stageId = Stages.SECOND_WISH_STAGE.secondWishFor!;
+  if (p.stars[stageId]) {
+    button({ id: "journey-second-wish", text: T(p.secondWishes?.[stageId] ? "secondWishReplay" : "secondWishTry"),
+      width: w, act: () => startSecondWish(stageId) });
+  }
   const chapters = new Map<number, Level[]>();
   for (const lv of Stages.JOURNEY) { if (!chapters.has(lv.chapter)) chapters.set(lv.chapter, []); chapters.get(lv.chapter)!.push(lv); }
   let unlocked = true;
@@ -549,8 +645,43 @@ function practiceScreen(w: number): void {
     toggleRow("practice-undo", T("allowUndo"), pr.undo, iw, (v) => { pr.undo = v; pr.touched = true; });
     para(T("practiceNote"), iw, "muted", "practice-note");
     button({ id: "btn-start-practice", text: T("startPractice"), style: "mega", width: iw, act: startPractice });
+    button({ id: "btn-ramp-practice", text: T("rampPractice"), width: iw, act: startRampPractice });
+    button({ id: "btn-belt-practice", text: T("beltPractice"), width: iw, act: startBeltPractice });
+    button({ id: "btn-splash-practice", text: T("splashPractice"), width: iw, act: startSplashPractice });
+    button({ id: "btn-bubble-practice", text: T("bubblePractice"), width: iw, act: startBubblePractice });
+    button({ id: "btn-beam-practice", text: T("beamPractice"), width: iw, act: startBeamPractice });
+    button({ id: "btn-lift-practice", text: T("liftPractice"), width: iw, act: startLiftPractice });
+    button({ id: "btn-trough-practice", text: T("troughPractice"), width: iw, act: startTroughPractice });
+    button({ id: "btn-tilt-practice", text: T("tiltPractice"), width: iw, act: startTiltPractice });
+    button({ id: "btn-flight-practice", text: T("flightPractice"), width: iw, act: startFlightPractice });
+    button({ id: "btn-mouse-practice", text: T("mousePractice"), width: iw, act: startMousePractice });
+    button({ id: "btn-bench-screen", text: T("benchEntry"), width: iw, act: () => route("bench") });
+    button({ id: "btn-critter-practice", text: T("critterPractice"), width: iw, act: startCritterPractice });
   }, { style: "card", width: w, spacing: 8 });
   backRow();
+}
+function benchScreen(w: number): void {
+  heading(T("benchTitle"), w, "bench-h");
+  ui.column("bench-card", () => {
+    const iw = w - 34;
+    para(T("benchGuide"), iw, "text", "bench-guide");
+    para(T("benchField"), iw, "h3");
+    app.benchCode = ui.style(__l10nStyle("field")).textField("bench-code", app.benchCode, { maxChars: 600, width: Math.min(iw, 420) });
+    if (app.benchNote) para(app.benchNote, iw, "muted", "bench-note");
+    button({ id: "btn-bench-load", text: T("benchLoad"), width: iw, act: () => loadBench(app.benchCode) });
+    button({ id: "btn-bench-free", text: T("benchFree", { stage: levelName(Stages.journeyById(app.practice.levelId) ?? Stages.JOURNEY[0]!) }), width: iw, act: startFreeRun });
+    const list = savedBenches();
+    para(T("benchSaved"), iw, "h3");
+    if (!list.length) para(T("benchNone"), iw, "muted", "bench-none");
+    list.forEach((code, i) => button({ id: `bench-saved-${i}`, text: `${i + 1}. ${benchLabel(code)}`, width: iw, act: () => loadBench(code) }));
+  }, { style: "card", width: w, spacing: 8 });
+  backRow();
+}
+function benchLabel(code: string): string {
+  const parsed = Bench.decodeBench(code).bench;
+  if (!parsed) return code;
+  const base = PracticeBenches[parsed.baseId] ?? Stages.journeyById(parsed.baseId);
+  return T("benchSavedEntry", { name: base ? levelName(base) : parsed.baseId, n: parsed.placements.length, mode: T(parsed.goal ? "benchGoalOn" : "benchGoalOff") });
 }
 function challengeScreen(w: number, L: Layout): void {
   heading(T("challenge"), w, "challenge-h");

@@ -62,11 +62,11 @@ export function validateLevelShape(level) {
   need(level.statics && Array.isArray(level.statics.segments), 'statics.segments');
   need(Array.isArray(level.goals) && level.goals.length > 0, 'goals');
   need(level.goals.some(g => g.primary), 'has primary goal');
-  need(level.tools && Object.values(level.tools).some(v => v > 0), 'has tools');
+  need(level.tiltBench || level.tools && Object.values(level.tools).some(v => v > 0), 'has tools or bench gestures');
   need(level.par && level.par.ticks > 0 && level.par.score >= 0 && level.par.star3 >= level.par.score, 'par sane');
   need(Array.isArray(level.solution) && level.solution.length > 0, 'solution present');
   for (const g of level.goals) {
-    need(['bell', 'zone', 'distance', 'topple', 'air', 'speed', 'score'].includes(g.type), `goal type ${g.type}`);
+    need(['bell', 'zone', 'distance', 'topple', 'air', 'speed', 'score', 'splash', 'balloon', 'flyer'].includes(g.type), `goal type ${g.type}`);
   }
   for (const s of level.statics.segments) {
     need(s.length >= 4 && s.slice(0, 4).every(Number.isFinite), `segment finite ${s}`);

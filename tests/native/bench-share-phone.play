@@ -1,0 +1,39 @@
+# viewport 390x844@1
+until 600 =Practice
+touch =Practice
+frames 40
+swipe 304 747 304 448 28
+until 500 =Critter Bench
+swipe 304 747 304 448 28
+until 500 =Share or load a bench
+save bench-practice-menu
+touch =Critter Bench
+until 600 Set the Hop Critter behind the dummy
+frames 30
+touch Hop Critter, 1 available
+frames 18
+swipe 37 500 131 500 20
+frames 20
+touch =Pause
+until 450 =Share bench
+save bench-pause-menu
+touch =Share bench
+until 450 Bench code
+save bench-shared
+touch =🚪 Leave round
+frames 150
+until 900 Title
+save bench-results
+touch Title
+until 600 =Practice
+touch =Practice
+frames 40
+swipe 304 747 304 448 28
+swipe 304 747 304 448 28
+until 500 =Share or load a bench
+touch =Share or load a bench
+until 600 Your shared benches
+save bench-screen
+touch =1. Critter Bench, 1 tools, goal on
+until 600 Bench loaded with 1 tools in place
+save bench-loaded

@@ -1,0 +1,23 @@
+# viewport 390x844@1
+until 600 =Practice
+touch =Practice
+frames 40
+swipe 304 747 304 448 28
+until 500 =Mouse Bench
+frames 18
+touch =Mouse Bench
+until 600 Place the Push Mouse behind the dummy
+frames 30
+save mouse-bench-start
+touch Push Mouse, 1 available
+frames 18
+swipe 37 500 131 500 20
+until 450 =Trigger Push Mouse
+frames 12
+save mouse-bench-armed
+touch =Trigger Push Mouse
+until 450 Mouse on the move!
+frames 40
+save mouse-bench-pushing
+until 900 =Motion chart
+save mouse-bench-complete

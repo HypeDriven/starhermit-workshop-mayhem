@@ -1,0 +1,27 @@
+# viewport 390x844@1
+until 600 =Practice
+touch =Practice
+frames 40
+swipe 304 742 304 464 26
+until 500 =Paper Flight
+frames 18
+touch =Paper Flight
+until 600 Place fans on both rings
+frames 32
+save paper-flight-start
+touch Gust Fan, 2 available
+frames 18
+swipe 29 479 113 460 20
+until 300 =Trigger Gust Fan
+frames 10
+swipe 155 486 239 473 20
+until 300 =Trigger Gust Fan
+frames 12
+save paper-flight-lined-up
+touch =Trigger Gust Fan
+frames 32
+touch =Trigger Gust Fan
+until 600 Through the hoop!
+save paper-flight-hoop
+until 720 =Motion chart
+save paper-flight-complete

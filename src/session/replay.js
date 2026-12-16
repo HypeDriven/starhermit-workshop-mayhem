@@ -10,7 +10,7 @@ import { CONTENT_VERSION } from '../content/schema.js';
 export const REPLAY_SCHEMA = 1;
 export const HASH_EVERY = 120; // periodic hash cadence in ticks
 
-export function createEnvelope({ level, seed, mode, build = 'dev' }) {
+export function createEnvelope({ level, seed, mode, build = 'dev', allowDrawing = false, allowUndo = false }) {
   return {
     schema: REPLAY_SCHEMA,
     build,
@@ -19,6 +19,8 @@ export function createEnvelope({ level, seed, mode, build = 'dev' }) {
     levelId: level.id,
     levelVersion: level.version,
     mode: mode || 'journey',
+    ...(mode === 'practice' && allowDrawing ? { allowDrawing: true } : {}),
+    ...(mode === 'practice' && allowUndo ? { allowUndo: true } : {}),
     seed: seed >>> 0,
     initialHash: null,       // set on first record()
     startedAtOffset: 0,      // host timestamp offset (informational)
@@ -69,7 +71,8 @@ export function verifyReplay(envelope, level) {
     const state = createGame(level, {
       seed: envelope.seed,
       mode: envelope.mode,
-      allowUndo: false,
+      allowUndo: envelope.mode === 'practice' && envelope.allowUndo === true,
+      allowDrawing: envelope.allowDrawing === true,
     });
     // settle to the natural start, as a live session would
     let guard = 0;
@@ -124,13 +127,27 @@ export function snapshotSession(state, envelope) {
     v: 1,
     state: serialize(state),
     envelope,
+    ...(state.motion ? { motion: { ...state.motion, samples: state.motion.samples.map(sample => ({ ...sample })) } } : {}),
   };
 }
 
 export function restoreSession(snap, level) {
   if (!snap || snap.v !== 1) throw new Error('bad session snapshot');
+  const state = deserialize(snap.state, level);
+  if (snap.motion && Number.isFinite(snap.motion.baseY)
+      && Number.isSafeInteger(snap.motion.interval) && snap.motion.interval > 0 && Array.isArray(snap.motion.samples)) {
+    let last = 0;
+    const samples = [];
+    for (const sample of snap.motion.samples.slice(0, 120)) {
+      if (!sample || !Number.isSafeInteger(sample.tick) || sample.tick <= last || sample.tick > state.tick
+          || !Number.isFinite(sample.speed) || sample.speed < 0 || !Number.isFinite(sample.height) || sample.height < 0) continue;
+      samples.push({ tick: sample.tick, speed: sample.speed, height: sample.height });
+      last = sample.tick;
+    }
+    state.motion = { interval: snap.motion.interval, baseY: snap.motion.baseY, samples };
+  }
   return {
-    state: deserialize(snap.state, level),
+    state,
     envelope: snap.envelope,
   };
 }

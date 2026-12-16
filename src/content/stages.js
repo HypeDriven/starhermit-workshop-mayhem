@@ -572,3 +572,14 @@ export const CHALLENGES = [
 export function journeyById(id) {
   return JOURNEY.find(l => l.id === id) || CHALLENGES.find(l => l.id === id) || null;
 }
+
+const wishZone = gZone(-0.92, 0.28, 0.38, 24, false);
+export const SECOND_WISH_STAGE = {
+  ...JOURNEY[0],
+  id: 'wish-j01',
+  name: 'Wake the Dummy: Second wish',
+  intro: 'Ring the bell, then land inside the chalk circle to finish the second wish.',
+  secondWishFor: 'j01',
+  zones: [wishZone],
+  goals: [...JOURNEY[0].goals, { ...wishZone, secondWish: true }],
+};

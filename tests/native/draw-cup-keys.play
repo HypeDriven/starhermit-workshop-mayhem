@@ -1,0 +1,67 @@
+# viewport 1080x720
+until 600 =Practice
+frames 20
+click =Practice
+until 500 =Start practicing
+frames 18
+click =Start practicing
+until 600 =Pause
+frames 330
+until 300 =Draw shape (3)
+frames 18
+click =Draw shape (3)
+frames 18
+key ArrowUp 1
+frames 4
+key ArrowUp 1
+frames 4
+key ArrowUp 1
+frames 4
+key ArrowUp 1
+frames 4
+key ArrowUp 1
+frames 4
+key ArrowUp 1
+frames 4
+key ArrowUp 1
+frames 4
+key Enter 1
+frames 4
+key ArrowRight 1
+frames 4
+key ArrowRight 1
+frames 4
+key ArrowRight 1
+frames 4
+key ArrowRight 1
+frames 4
+key ArrowDown 1
+frames 4
+key ArrowDown 1
+frames 4
+key ArrowDown 1
+frames 4
+key ArrowRight 1
+frames 4
+key ArrowRight 1
+frames 4
+key ArrowRight 1
+frames 4
+key ArrowRight 1
+frames 4
+key ArrowUp 1
+frames 4
+key ArrowUp 1
+frames 4
+key ArrowUp 1
+frames 4
+save drawing-trace
+key Enter 1
+frames 4
+until 300 =Draw shape (2)
+frames 24
+save drawing-cup
+key KeyU 1
+until 300 =Draw shape (3)
+frames 24
+save drawing-cup-undo

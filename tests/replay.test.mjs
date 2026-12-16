@@ -1,14 +1,36 @@
 // Deterministic replay property tests (spec §9): same version, seed, and
 // commands produce identical state hashes; replay envelopes verify.
 import { suite, eq, ok } from './harness.mjs';
-import { createGame, applyCommand, step, legalActions } from '../src/rules/engine.js';
+import { createGame, applyCommand, step, legalActions, dummyCenter } from '../src/rules/engine.js';
 import { hashState } from '../src/rules/serialize.js';
-import { createEnvelope, recordCommand, recordStep, verifyReplay } from '../src/session/replay.js';
+import { createEnvelope, recordCommand, recordStep, restoreSession, snapshotSession, verifyReplay } from '../src/session/replay.js';
 import { createStream } from '../src/rules/rng.js';
 import { JOURNEY, CHALLENGES } from '../src/content/stages.js';
 import { dailyLevel } from '../src/content/daily.js';
 
 function settle(s, cap = 4000) { let n = 0; while (!s.settled && s.phase !== 'terminal' && n++ < cap) step(s); }
+
+suite('motion samples cover skipped physics, survive a snapshot, and leave replay hashes intact', () => {
+  const level = JOURNEY[0];
+  const tracked = createGame(level);
+  const untracked = createGame(level);
+  tracked.motion = { interval: 60, baseY: dummyCenter(tracked).y, samples: [] };
+  const mount = level.mounts[0];
+  for (const state of [tracked, untracked]) {
+    const placement = applyCommand(state, { type: 'place', tool: 'piston', x: mount.x, y: mount.y, dx: 1, dy: 0, mountId: mount.id });
+    ok(placement.accepted);
+    ok(applyCommand(state, { type: 'trigger', toolId: placement.toolId }).accepted);
+    ok(applyCommand(state, { type: 'skip' }).accepted);
+  }
+  ok(tracked.motion.samples.some(sample => sample.speed > 0));
+  eq(tracked.motion.samples.at(-1).tick, tracked.tick);
+  eq(hashState(tracked), hashState(untracked));
+  const snapshot = snapshotSession(tracked, null);
+  const restored = restoreSession(JSON.parse(JSON.stringify(snapshot)), level).state;
+  eq(restored.motion, tracked.motion);
+  restored.motion.samples[0].speed = 0;
+  ok(snapshot.motion.samples[0].speed > 0);
+});
 
 // Play a scripted sequence of random-but-legal commands.
 function randomSession(level, rng, withEnvelope) {

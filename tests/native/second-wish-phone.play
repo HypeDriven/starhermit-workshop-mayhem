@@ -1,0 +1,29 @@
+# viewport 390x844@1
+until 600 Journey
+touch Journey
+until 450 =Wake the Dummy, 0 stars
+touch =Wake the Dummy, 0 stars
+until 600 =Go!
+frames 100
+touch Wallop Piston, 1 available
+frames 18
+save second-wish-standard-aim
+swipe 62 449 119 449 22
+until 450 =Trigger Wallop Piston
+touch =Trigger Wallop Piston
+until 900 =Try second wish
+save second-wish-unlocked
+touch =Try second wish
+until 600 Ring the bell, then land inside the chalk circle
+frames 32
+save second-wish-start
+touch Wallop Piston, 1 available
+frames 18
+swipe 62 449 119 449 22
+until 450 =Trigger Wallop Piston
+touch =Trigger Wallop Piston
+until 900 Second wish complete
+save second-wish-complete
+touch =Journey
+until 600 =Replay second wish
+save second-wish-saved

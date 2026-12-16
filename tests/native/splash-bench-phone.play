@@ -1,0 +1,29 @@
+# viewport 390x844@1
+until 600 =Practice
+frames 20
+touch =Practice
+until 500 =Splash Bench
+frames 18
+touch =Splash Bench
+until 600 Put the Water Block on the chalk mark
+frames 36
+save splash-bench-start
+touch Water Block, 1 available
+frames 18
+touch 152 501
+until 300 =Trigger Water Block
+frames 18
+save water-block-solid
+touch =Trigger Water Block
+frames 40
+save water-block-puddle
+touch Wallop Piston, 1 available
+frames 18
+swipe 18 472 84 481 20
+until 300 =Trigger Wallop Piston
+frames 18
+touch =Trigger Wallop Piston
+until 720 Splash!
+save splash-bench-hit
+until 720 =Motion chart
+save splash-bench-complete

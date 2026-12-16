@@ -23,7 +23,7 @@ import {
   Vector3, ACESFilmicToneMapping, renderer, scene, type Texture,
 } from "starhermit:scene";
 import { OffscreenCanvas, type OffscreenCanvasRenderingContext2D } from "starhermit:canvas";
-import { Engine, Physics, Rng, Schema, Serialize, Themes, type Bounds, type GameEvent, type Level, type Session, type State, type Theme, type Tool, type ToolKey, type Goal } from "./game.ts";
+import { Engine, Physics, Rng, Schema, Serialize, Themes, type Bounds, type DrawnShape, type DrawPoint, type GameEvent, type Level, type Session, type State, type Theme, type Tool, type ToolKey, type Goal } from "./game.ts";
 import { particleCap, PARTICLE_MAX, type Look } from "./quality.ts";
 
 const MAT = Physics.MAT;
@@ -540,7 +540,10 @@ class LevelView {
   group = new Group();
   disposables: { dispose(): void }[] = [];
   crateMeshes: Group[] = []; ballMeshes: Mesh[] = []; weightMeshes = new Map<number, Mesh>();
+  flyers: Group[] = []; mice = new Map<number, Group>(); flightHoop: Mesh | null = null;
   bellViews: BellView[] = []; zoneViews: ZoneView[] = []; mountViews: MountView[] = [];
+  beltView: { x1: number; length: number; rollers: Group[]; treads: Mesh[] } | null = null;
+  opticalView: { balloon: Group; rays: Mesh[] } | null = null;
   constructor(parent: Object3D, public F: MaterialFactory, public theme: Theme, level: Level) { this.build(level); parent.add(this.group); }
   track<T extends { dispose(): void }>(o: T): T { this.disposables.push(o); return o; }
   build(level: Level): void {
@@ -553,9 +556,10 @@ class LevelView {
       const mat = matName === "RUBBER" ? F.plushMat(color) : F.woodMat(color, 0.85);
       let m: Mesh;
       if (wallish) {
-        m = new Mesh(this.track(new BoxGeometry(0.34, len + 0.3, 2.2)), mat);
-        m.position.set(x1, (y1 + y2) / 2, -0.15);
-        m.scale.set(1, Math.max(1, len / 0.34), 1);
+        const visibleHeight = level.tiltBench ? Math.min(len, 0.82) : len;
+        m = new Mesh(this.track(new BoxGeometry(0.34, visibleHeight + 0.3, 2.2)), mat);
+        m.position.set(x1, Math.min(y1, y2) + visibleHeight / 2, -0.15);
+        if (!level.tiltBench) m.scale.set(1, Math.max(1, len / 0.34), 1);
         m.castShadow = true;
       } else {
         m = new Mesh(this.track(new BoxGeometry(len, 0.34, 2.2)), mat);
@@ -572,8 +576,113 @@ class LevelView {
       m.rotation.x = Math.PI / 2; m.position.set(x, y, -0.15); m.castShadow = m.receiveShadow = true; this.group.add(m);
     }
     for (const b of level.bells ?? []) { const v = this.makeBell(b); this.bellViews.push(v); this.group.add(v.group); }
-    for (const z of level.zones ?? []) { const v = this.makeZone(z); this.zoneViews.push(v); this.group.add(v.group); }
+    for (const z of level.zones ?? []) {
+      const v = this.makeZone(z);
+      if (level.id === "practice-lift" || level.tiltBench) v.group.rotation.x = Math.PI / 2;
+      this.zoneViews.push(v);
+      this.group.add(v.group);
+    }
     for (const m of level.mounts ?? []) { const v = this.makeMount(m); this.mountViews.push(v); this.group.add(v.mesh); }
+    if (level.belt) this.buildBelt(level.belt);
+    if (level.optics) this.buildOptics(level.optics);
+    if (level.flyerHoop) {
+      const { x, y, r } = level.flyerHoop;
+      const hoop = new Mesh(this.track(new RingGeometry(r, r + 0.065, 32)),
+        this.track(new MeshBasicMaterial({ color: 0x9cdef5, side: DoubleSide })));
+      hoop.position.set(x, y, 0.13);
+      this.flightHoop = hoop;
+      this.group.add(hoop);
+    }
+  }
+  buildOptics({ lamp, balloon }: NonNullable<Level["optics"]>): void {
+    const emitter = new Group();
+    const caseMesh = new Mesh(this.track(new BoxGeometry(0.55, 0.45, 0.44)), this.F.metalMat(0x795637, 0.5, 0.8));
+    caseMesh.position.x = -0.27;
+    const light = new Mesh(this.track(new SphereGeometry(0.14, 12, 10)), this.F.emissiveMat(0xffda68, 0.9));
+    emitter.add(caseMesh, light);
+    emitter.position.set(lamp.x, lamp.y, 0.12);
+
+    const target = new Group();
+    const rubber = this.F.plushMat(0xe54e74);
+    const body = new Mesh(this.track(new SphereGeometry(balloon.r, 22, 14)), rubber);
+    const knot = new Mesh(this.track(new ConeGeometry(0.12, 0.18, 12)), rubber);
+    knot.position.y = -balloon.r;
+    const string = new Mesh(this.track(new BoxGeometry(0.025, 0.52, 0.025)), this.F.metalMat(0xd8ba91, 0.75, 0.15));
+    string.position.y = -balloon.r - 0.30;
+    target.add(body, knot, string);
+    target.position.set(balloon.x, balloon.y, 0.12);
+
+    const rayGeo = this.track(new BoxGeometry(1, 0.055, 0.055));
+    const rayMat = this.track(new MeshBasicMaterial({ color: 0xffe588, depthTest: false, depthWrite: false }));
+    const rays = [new Mesh(rayGeo, rayMat), new Mesh(rayGeo, rayMat)];
+    for (const ray of rays) { ray.visible = false; ray.renderOrder = 18; }
+    this.group.add(emitter, target, ...rays);
+    this.opticalView = { balloon: target, rays };
+  }
+  updateOptics(tools: Tool[]): void {
+    if (!this.opticalView) return;
+    const { balloon, rays } = this.opticalView;
+    balloon.visible = !tools.some(tool => tool.beam?.popped);
+    let latest: Tool | undefined;
+    for (const tool of tools) {
+      if (tool.beam && (tool.activatedTick ?? 0) >= (latest?.activatedTick ?? -1)) latest = tool;
+    }
+    const points = latest?.beam?.points;
+    for (let i = 0; i < rays.length; i++) {
+      const ray = rays[i]!, start = points?.[i], end = points?.[i + 1];
+      ray.visible = !!(start && end);
+      if (!start || !end) continue;
+      const dx = end.x - start.x, dy = end.y - start.y;
+      ray.position.set((start.x + end.x) / 2, (start.y + end.y) / 2, 0.2);
+      ray.rotation.z = Math.atan2(dy, dx);
+      ray.scale.x = Math.hypot(dx, dy);
+    }
+  }
+  buildBelt(belt: NonNullable<Level["belt"]>): void {
+    const { x1, x2, y } = belt, length = x2 - x1;
+    const dark = this.F.metalMat(0x2c3038, 0.85, 0.4);
+    const steel = this.F.metalMat(0x7b889a, 0.55, 0.65);
+    const copper = this.F.metalMat(this.theme.accent, 0.34, 0.8);
+    const bed = new Mesh(this.track(new BoxGeometry(length, 0.22, 1.35)), dark);
+    bed.position.set((x1 + x2) / 2, y - 0.055, 0.42);
+    this.group.add(bed);
+    const gearDisc = this.track(new CylinderGeometry(0.19, 0.19, 0.12, 16));
+    const tooth = this.track(new BoxGeometry(0.08, 0.095, 0.12));
+    const rollers = [x1 + 0.23, x2 - 0.23].map((x) => {
+      const roller = new Group();
+      roller.position.set(x, y - 0.08, 1.14);
+      const hub = new Mesh(gearDisc, copper);
+      hub.rotation.x = Math.PI / 2;
+      roller.add(hub);
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4;
+        const gearTooth = new Mesh(tooth, steel);
+        gearTooth.position.set(Math.cos(angle) * 0.19, Math.sin(angle) * 0.19, 0.02);
+        gearTooth.rotation.z = angle;
+        roller.add(gearTooth);
+      }
+      this.group.add(roller);
+      return roller;
+    });
+    const treadGeo = this.track(new BoxGeometry(0.075, 0.025, 0.72));
+    const treads = Array.from({ length: Math.ceil(length / 0.35) }, (_, i) => {
+      const tread = new Mesh(treadGeo, steel);
+      tread.position.set(x1 + length * i / Math.ceil(length / 0.35), y + 0.067, 0.74);
+      this.group.add(tread);
+      return tread;
+    });
+    this.beltView = { x1, length, rollers, treads };
+  }
+  updateBelt(tick: number, tool?: Tool): void {
+    if (!this.beltView) return;
+    const { x1, length, rollers, treads } = this.beltView;
+    const elapsed = tool?.activatedTick === undefined ? 0 : Math.max(0, tick - tool.activatedTick) * Physics.DT;
+    const direction = tool && tool.dx < 0 ? -1 : 1;
+    const travel = elapsed * direction * (Engine.TOOLS.motor.speed ?? 0);
+    for (const roller of rollers) roller.rotation.z = -travel / 0.19;
+    for (const [i, tread] of treads.entries()) {
+      tread.position.x = x1 + ((length * i / treads.length + travel) % length + length) % length;
+    }
   }
   makeBell(b: { x: number; y: number; r: number }): BellView {
     const F = this.F, t = this.theme;
@@ -635,13 +744,29 @@ class LevelView {
       } else if (b.kind === "ball" && !this.ballMeshes[bi]) {
         const m = new Mesh(this.track(new SphereGeometry(0.24, F.seg(16, 8), F.seg(12, 6))), F.woodMat(t.accent, 0.6));
         m.castShadow = true; this.ballMeshes[bi] = m; this.group.add(m);
+      } else if (b.kind === "flyer" && !this.flyers[bi]) {
+        const craft = new Group();
+        const tip = new Vector3(0.40, 0, 0), mid = new Vector3(-0.17, -0.035, 0.10);
+        const makeWing = (corner: Vector3, color: number): Mesh => {
+          const geo = this.track(new BufferGeometry().setFromPoints([tip, corner, mid]));
+          return new Mesh(geo, this.track(new MeshBasicMaterial({ color, side: DoubleSide })));
+        };
+        craft.add(makeWing(new Vector3(-0.30, 0.17, 0), 0xfff2ce),
+          makeWing(new Vector3(-0.30, -0.19, 0), 0xf2ae73));
+        this.flyers[bi] = craft;
+        this.group.add(craft);
+      } else if (b.kind === "mouse" && b.toolId != null && !this.mice.has(b.toolId)) {
+        const mouse = makeToolMesh(b.variant === "critter" ? "critter" : "mouse", F, t);
+        mouse.traverse(o => { if (o instanceof Mesh) this.track(o.geometry); });
+        this.mice.set(b.toolId, mouse);
+        this.group.add(mouse);
       } else if (b.kind === "weight" && b.toolId != null && !this.weightMeshes.has(b.toolId)) {
         const m = new Mesh(this.track(new BoxGeometry(0.62, 0.5, 0.5)), F.metalMat(0x3a3f4a, 0.4, 0.95));
         m.castShadow = true; this.weightMeshes.set(b.toolId, m); this.group.add(m);
       }
     }
   }
-  updateBodies(pos: Float32Array, bodies: State["bodies"]): void {
+  updateBodies(pos: Float32Array, bodies: State["bodies"], tools: Tool[]): void {
     for (let bi = 1; bi < bodies.length; bi++) {
       const b = bodies[bi]!;
       const p = (i: number): [number, number] => [pos[i * 2]!, pos[i * 2 + 1]!];
@@ -651,12 +776,32 @@ class LevelView {
         g.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); g.rotation.z = Math.atan2(y1 - y0, x1 - x0);
       } else if (b.kind === "ball") {
         const m = this.ballMeshes[bi]; if (m) { const [x, y] = p(b.start); m.position.set(x, y, 0); }
+      } else if (b.kind === "flyer") {
+        const craft = this.flyers[bi];
+        if (craft) {
+          const [x, y] = p(b.start);
+          const dx = x - craft.position.x, dy = y - craft.position.y;
+          if (Math.abs(dx) > 0.002) craft.rotation.z = Math.max(-0.48, Math.min(0.48, Math.atan2(dy, Math.abs(dx))));
+          craft.position.set(x, y, 0.22);
+        }
+      } else if (b.kind === "mouse" && b.toolId != null) {
+        const mouse = this.mice.get(b.toolId);
+        const tool = tools.find(item => item.id === b.toolId);
+        if (mouse && tool) {
+          const [x, y] = p(b.start);
+          mouse.position.set(x, y - (Engine.TOOLS[tool.type as "mouse" | "critter"].r ?? 0.29), 0.09);
+          mouse.rotation.y = tool.dx < 0 ? Math.PI : 0;
+          (mouse.userData.key as Group).rotation.z = tool.status === "active" ? (tool.ticksLeft ?? 0) * 0.22 : 0;
+        }
       } else if (b.kind === "weight" && b.toolId != null) {
         const m = this.weightMeshes.get(b.toolId); if (m) { const [x, y] = p(b.start); m.position.set(x, y, 0); }
       }
     }
   }
   update(time: number, dt: number, goals: Goal[]): void {
+    if (this.flightHoop) {
+      (this.flightHoop.material as MeshBasicMaterial).color.set(goals.some(goal => goal.type === "flyer" && goal.done) ? 0x8df0ac : 0x9cdef5);
+    }
     this.bellViews.forEach((v, i) => {
       const hm = v.halo.material as MeshBasicMaterial;
       if (v.anim > 0) {
@@ -699,7 +844,13 @@ class GhostPreview {
     const mat = this.F.ghostMat(valid, this.colors);
     this.mesh.traverse((o) => { if (o instanceof Mesh) o.material = mat; });
   }
-  setPose(x: number, y: number, angle: number): void { if (this.mesh) { this.mesh.position.set(x, y, 0.3); this.mesh.rotation.z = angle; } }
+  setPose(x: number, y: number, angle: number): void {
+    if (!this.mesh) return;
+    this.mesh.position.set(x, y, 0.3);
+    if (this.kind === "trough") (this.mesh.userData.spout as Group).rotation.z = angle;
+    else if (this.kind === "mouse" || this.kind === "critter") this.mesh.rotation.y = angle;
+    else this.mesh.rotation.z = angle;
+  }
   /** LineDashedMaterial (dash 0.16, gap 0.12) as segments along the path. */
   setTrajectory(points: [number, number][] | null): void {
     this.hideTrajectory();
@@ -769,6 +920,119 @@ function makeToolMesh(kind: ToolKey, F: MaterialFactory, t: Theme): Group {
     const poleR = new Mesh(poleGeo, poleMat); poleR.position.set(0.3, -0.05, 0);
     const coil = new Mesh(new TorusGeometry(0.3, 0.03, 6, 20, Math.PI), F.emissiveMat(t.zone, 0.6));
     add(arc, poleL, poleR, coil); u.coil = coil;
+  } else if (kind === "motor") {
+    const housing = new Mesh(new BoxGeometry(0.4, 0.30, 0.27), F.metalMat(0x465264, 0.45, 0.9));
+    const coupling = new Mesh(new TorusGeometry(0.11, 0.034, 8, 14), F.metalMat(t.accent, 0.36, 0.88));
+    coupling.position.z = 0.16;
+    const arrow = new Mesh(new ConeGeometry(0.10, 0.27, 6), F.emissiveMat(t.zone, 0.8));
+    arrow.rotation.z = -Math.PI / 2;
+    arrow.position.set(0.30, 0, 0.16);
+    add(housing, coupling, arrow);
+  } else if (kind === "water") {
+    const { half = 0.32, height = 0.63, spread = 1.35, depth = 0.20 } = Engine.TOOLS.water;
+    const shell = new Group();
+    const block = new Mesh(new BoxGeometry(2 * half, height, 0.54), F.metalMat(0x2487bd, 0.26, 0.5));
+    block.position.y = height / 2;
+    block.castShadow = true;
+    const cap = new Mesh(new BoxGeometry(2 * half + 0.05, 0.07, 0.60), F.metalMat(0x8de5ff, 0.35, 0.63));
+    cap.position.y = height - 0.02;
+    shell.add(block, cap);
+    const pool = new Group();
+    const water = new Mesh(new CylinderGeometry(1, 1, depth, 28), F.metalMat(0x3faed7, 0.16, 0.43));
+    water.scale.set(spread, 1, 0.55);
+    water.position.y = depth / 2;
+    const ripple = new Mesh(new TorusGeometry(0.48, 0.022, 6, 24), F.emissiveMat(0x9fe9f6, 0.5));
+    ripple.rotation.x = Math.PI / 2;
+    ripple.position.y = depth + 0.01;
+    pool.add(water, ripple);
+    pool.visible = false;
+    add(shell, pool);
+    u.shell = shell; u.pool = pool; u.ripple = ripple;
+  } else if (kind === "critter") {
+    const body = new Mesh(new SphereGeometry(0.28, 18, 14), F.plushMat(0xffd54a));
+    body.position.set(0, 0.28, 0);
+    body.scale.set(1.0, 0.95, 0.9);
+    const beak = new Mesh(new ConeGeometry(0.07, 0.16, 10), F.metalMat(0xf08a24, 0.5, 0.2));
+    beak.rotation.z = -Math.PI / 2;
+    beak.position.set(0.29, 0.31, 0.05);
+    const dark = F.metalMat(0x3a2a2a, 0.55, 0.2);
+    const eye = new Mesh(new SphereGeometry(0.04, 10, 8), dark);
+    eye.position.set(0.15, 0.4, 0.18);
+    const tuft = new Mesh(new SphereGeometry(0.07, 10, 8), F.plushMat(0xffe98a));
+    tuft.position.set(-0.04, 0.56, 0.02);
+    add(body, beak, eye, tuft);
+    u.key = new Group();
+  } else if (kind === "mouse") {
+    const body = new Mesh(new SphereGeometry(0.27, 18, 12), F.plushMat(0xd7a26e));
+    body.position.set(-0.04, 0.23, 0);
+    body.scale.set(1.15, 0.82, 0.84);
+    const snout = new Mesh(new SphereGeometry(0.17, 16, 12), F.plushMat(0xffcf93));
+    snout.scale.set(1.40, 0.81, 0.87);
+    snout.position.set(0.18, 0.23, 0.035);
+    const pad = F.metalMat(0x533b3b, 0.55, 0.2);
+    const nose = new Mesh(new SphereGeometry(0.065, 12, 10), pad);
+    nose.position.set(0.385, 0.23, 0.07);
+    const eye = new Mesh(new SphereGeometry(0.040, 10, 8), pad);
+    eye.position.set(0.22, 0.30, 0.145);
+    const ear = new Mesh(new SphereGeometry(0.12, 14, 10), F.plushMat(0xf18d86));
+    ear.position.set(0.09, 0.44, 0.15);
+    ear.scale.z = 0.61;
+    const key = new Group();
+    const bow = new Mesh(new TorusGeometry(0.105, 0.025, 8, 18), F.metalMat(0xffbc5d, 0.36, 0.85));
+    bow.position.y = 0.13;
+    const shaft = new Mesh(new BoxGeometry(0.035, 0.16, 0.035), pad);
+    shaft.position.y = 0.035;
+    key.position.set(-0.17, 0.42, 0.02);
+    key.add(bow, shaft);
+    add(body, snout, ear, eye, nose, key);
+    u.key = key;
+  } else if (kind === "trough") {
+    const base = new Mesh(new CylinderGeometry(0.32, 0.4, 0.19, 16), F.metalMat(0x526571, 0.45, 0.75));
+    base.position.y = 0.095;
+    const spout = new Group();
+    spout.position.y = Engine.TOOLS.trough.outlet ?? 0.27;
+    const channel = new Mesh(new BoxGeometry(0.54, 0.16, 0.32), F.metalMat(0x258195, 0.31, 0.8));
+    channel.position.x = 0.08;
+    const mouth = new Mesh(new ConeGeometry(0.105, 0.19, 8), F.emissiveMat(0x95def0, 0.7));
+    mouth.rotation.z = -Math.PI / 2;
+    mouth.position.x = 0.34;
+    const flow = new Group();
+    const ribbon = new Mesh(new BoxGeometry(1, 0.13, 0.25), F.metalMat(0x39b8de, 0.22, 0.41));
+    ribbon.position.x = 0.5;
+    flow.add(ribbon);
+    const foam = new BoxGeometry(0.07, 0.014, 0.026);
+    const froth = F.emissiveMat(0xa5edfa, 0.65);
+    const ripples = Array.from({ length: 9 }, () => new Mesh(foam, froth));
+    for (const ripple of ripples) flow.add(ripple);
+    flow.visible = false;
+    spout.add(channel, mouth, flow);
+    add(base, spout);
+    u.spout = spout; u.flow = flow;
+  } else if (kind === "lifter") {
+    const { half = 0.64, flatHeight = 0.02 } = Engine.TOOLS.lifter;
+    const rubber = F.plushMat(0x39bfc7);
+    const balloon = new Mesh(new SphereGeometry(1, 24, 16), rubber);
+    balloon.scale.set(half, flatHeight / 2, 0.52);
+    balloon.position.y = flatHeight / 2;
+    const valve = new Mesh(new CylinderGeometry(0.12, 0.17, 0.09, 12), F.metalMat(0x4d787b, 0.35, 0.82));
+    valve.position.set(-0.43, 0.055, 0.27);
+    add(balloon, valve);
+    u.liftBalloon = balloon;
+  } else if (kind === "lens") {
+    const rim = new Mesh(new TorusGeometry(0.28, 0.045, 8, 24), F.metalMat(0x7388a9, 0.35, 0.78));
+    const glass = new Mesh(new SphereGeometry(0.25, 16, 10), F.metalMat(0x91d9f6, 0.2, 0.45));
+    glass.scale.z = 0.4;
+    const aim = new Mesh(new ConeGeometry(0.085, 0.23, 8), F.emissiveMat(0xb1f4ff, 0.75));
+    aim.rotation.z = -Math.PI / 2;
+    aim.position.x = 0.37;
+    add(rim, glass, aim);
+  } else if (kind === "bubble") {
+    const bubble = new Mesh(new SphereGeometry(0.3, 24, 16), F.metalMat(0xb993ff, 0.18, 0.42));
+    const glint = new Mesh(new SphereGeometry(0.075, 10, 8), F.emissiveMat(0xf8edff, 0.75));
+    glint.position.set(-0.13, 0.13, 0.23);
+    const band = new Mesh(new TorusGeometry(0.27, 0.016, 8, 24), F.emissiveMat(0x86e8ff, 0.75));
+    band.rotation.x = 0.48;
+    add(bubble, glint, band);
   } else if (kind === "weight") {
     const waist = new Mesh(new BoxGeometry(0.34, 0.3, 0.3), F.metalMat(0x3a3f4a, 0.45, 0.9)); waist.position.y = -0.1;
     const top = new Mesh(new BoxGeometry(0.66, 0.2, 0.34), F.metalMat(0x4a505c, 0.35, 0.95)); top.position.y = 0.15;
@@ -792,7 +1056,9 @@ class ToolView {
     this.kind = tool.type;
     this.group = makeToolMesh(tool.type, F, t);
     this.group.position.set(tool.x, tool.y, 0);
-    this.group.rotation.z = tool.type === "piston" || tool.type === "fan" ? Math.atan2(tool.dy, tool.dx) : 0;
+    this.group.rotation.z = tool.type === "motor" ? (tool.dx < 0 ? Math.PI : 0)
+      : tool.type === "piston" || tool.type === "fan" || tool.type === "lens" ? Math.atan2(tool.dy, tool.dx) : 0;
+    if (tool.type === "trough") (this.group.userData.spout as Group).rotation.z = Math.atan2(tool.dy, tool.dx);
     this.baseRotZ = this.group.rotation.z;
     parent.add(this.group);
   }
@@ -824,6 +1090,32 @@ class ToolView {
       const cm = u.coil!.material as MeshStandardMaterial;
       if ("emissiveIntensity" in cm) cm.emissiveIntensity = active ? 1.6 + Math.sin(time * 20) * 0.6 : 0.6;
       if (active) this.group.rotation.z = this.baseRotZ + Math.sin(time * 6) * 0.06;
+    } else if (this.kind === "water") {
+      const active = tool.status === "active";
+      u.shell!.visible = !active;
+      u.pool!.visible = active;
+      if (active) u.ripple!.scale.setScalar(1 + Math.sin(time * 3) * 0.12);
+    } else if (this.kind === "trough") {
+      const { duration = 480, range = 5.3, reachTicks = 26 } = Engine.TOOLS.trough;
+      const left = tool.ticksLeft ?? duration;
+      u.flow!.visible = tool.status === "active";
+      if (u.flow!.visible) {
+        const age = duration - left;
+        u.flow!.scale.x = range * Math.min(1, (age + 1) / reachTicks);
+        const children = u.flow!.children;
+        for (let i = 1; i < children.length; i++) {
+          children[i]!.position.set(((i - 1) / (children.length - 1) + age / 90) % 1, 0.07, i % 2 ? 0.055 : -0.055);
+        }
+      }
+    } else if (this.kind === "lifter") {
+      const height = tool.height ?? Engine.TOOLS.lifter.flatHeight ?? 0.02;
+      u.liftBalloon!.scale.y = height / 2;
+      u.liftBalloon!.position.y = height / 2;
+    } else if (this.kind === "lens") {
+      this.group.visible = tool.status === "armed";
+    } else if (this.kind === "bubble") {
+      this.group.visible = tool.status === "armed";
+      this.group.scale.setScalar(1 + Math.sin(time * 3) * 0.045);
     } else if (this.kind === "weight") {
       const pinned = tool.status === "armed";
       u.chain!.visible = pinned;
@@ -965,6 +1257,57 @@ let workshop: Workshop | null = null;
 let levelView: LevelView | null = null;
 let dummyView: DummyView | null = null;
 const toolViews = new Map<number, ToolView>();
+const shapeGroup = new Group(), strokeGroup = new Group(), drawingGuideGroup = new Group();
+let shapeSource: DrawnShape[] | undefined;
+let shapeGeometry: BoxGeometry | undefined;
+let shapeMaterial: MeshLambertMaterial | undefined;
+let cupMaterial: MeshLambertMaterial | undefined;
+let cupRimMaterial: MeshLambertMaterial | undefined;
+let strokeMaterial: MeshBasicMaterial | undefined;
+let wideStrokeMaterial: MeshBasicMaterial | undefined;
+let guideRing: RingGeometry | undefined;
+let guideMaterial: MeshBasicMaterial | undefined;
+
+function strokeMeshes(group: Group, points: DrawPoint[], style: "wood" | "cup" | "trace" | "wide"): void {
+  shapeGeometry ??= new BoxGeometry(1, 1, 1);
+  const preview = style === "trace" || style === "wide";
+  const material = style === "trace" ? (strokeMaterial ??= new MeshBasicMaterial({ color: 0x72edea }))
+    : style === "wide" ? (wideStrokeMaterial ??= new MeshBasicMaterial({ color: 0xff795d }))
+    : style === "cup" ? (cupMaterial ??= new MeshLambertMaterial({ color: 0x21766f }))
+    : (shapeMaterial ??= new MeshLambertMaterial({ color: 0xca995b }));
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const mesh = new Mesh(shapeGeometry, material);
+    mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, preview ? 0.43 : 0.02);
+    mesh.rotation.z = Math.atan2(dy, dx);
+    mesh.scale.set(Math.hypot(dx, dy) + (preview ? 0.04 : 0.1), preview ? 0.064 : 0.12, preview ? 0.05 : 0.46);
+    mesh.castShadow = !preview;
+    mesh.receiveShadow = !preview;
+    group.add(mesh);
+    if (style === "cup") {
+      const rim = new Mesh(shapeGeometry, cupRimMaterial ??= new MeshLambertMaterial({ color: 0x94cdb4 }));
+      rim.position.set(mesh.position.x, mesh.position.y, 0.258);
+      rim.rotation.z = mesh.rotation.z;
+      rim.scale.set(mesh.scale.x - 0.02, 0.047, 0.022);
+      group.add(rim);
+    }
+  }
+}
+
+export function previewStroke(points: DrawPoint[] | null, tooWide = false): void {
+  strokeGroup.clear();
+  if (points && points.length > 1) strokeMeshes(strokeGroup, points, tooWide ? "wide" : "trace");
+}
+
+export function showDrawingGuide(visible: boolean): void { drawingGuideGroup.visible = visible; }
+
+function syncShapes(shapes: DrawnShape[] | undefined): void {
+  if (shapes === shapeSource) return;
+  shapeSource = shapes;
+  shapeGroup.clear();
+  for (const shape of shapes ?? []) strokeMeshes(shapeGroup, shape.points, shape.kind === "cup" ? "cup" : "wood");
+}
 let vfx: VfxPool | null = null;
 let ghost: GhostPreview | null = null;
 let level: Level | null = null;
@@ -1117,6 +1460,20 @@ export function loadLevel(lv: Level, keepTheme = false): void {
   toolViews.clear();
   ghost?.hide();
   levelGroup.clear();
+  levelGroup.rotation.z = 0;
+  syncShapes(undefined);
+  previewStroke(null);
+  drawingGuideGroup.clear();
+  drawingGuideGroup.visible = false;
+  for (const point of lv.drawingGuide ?? lv.placementGuide ?? []) {
+    guideRing ??= new RingGeometry(0.13, 0.18, 24);
+    guideMaterial ??= new MeshBasicMaterial({ color: 0xa1ded9, depthTest: false, depthWrite: false });
+    const mark = new Mesh(guideRing, guideMaterial);
+    mark.position.set(point.x, point.y, 0);
+    mark.renderOrder = 20;
+    drawingGuideGroup.add(mark);
+  }
+  levelGroup.add(shapeGroup, strokeGroup, drawingGuideGroup);
   if (!factory) return;
   levelView = new LevelView(levelGroup, factory, theme, lv);
   dummyView = new DummyView(levelGroup, factory, theme);
@@ -1149,20 +1506,29 @@ export function update(dt: number, width: number, height: number, session: Sessi
     applyFog();
   }
   const st = session?.state;
+  const lean = -Math.asin(st?.world.lean ?? 0);
+  levelGroup.rotation.z += (lean - levelGroup.rotation.z) * (reduced ? 1 : Math.min(1, dt * 10));
+  syncShapes(st?.shapes);
   if (st && session && levelView && dummyView) {
     const n = st.world.particles.length;
     if (posBuf.length < n * 2) posBuf = new Float32Array(n * 2);
     session.renderPositions(posBuf);
     levelView.ensureBodies(st.bodies);
-    levelView.updateBodies(posBuf, st.bodies);
+    levelView.updateBodies(posBuf, st.bodies, st.tools);
+    levelView.updateBelt(st.tick, st.tools.find(tool => tool.type === "motor"));
+    levelView.updateOptics(st.tools);
     const live = new Set<number>();
     for (const tool of st.tools) {
       live.add(tool.id);
-      if (!toolViews.has(tool.id) && tool.type !== "weight") toolViews.set(tool.id, new ToolView(levelGroup, factory!, theme, tool));
+      if (!toolViews.has(tool.id) && tool.type !== "weight" && tool.type !== "mouse" && tool.type !== "critter") toolViews.set(tool.id, new ToolView(levelGroup, factory!, theme, tool));
       toolViews.get(tool.id)?.update(tool, time, dt);
     }
     for (const [id, tv] of toolViews) if (!live.has(id)) { tv.dispose(); toolViews.delete(id); }
     for (const [id, m] of levelView.weightMeshes) if (!live.has(id)) { m.removeFromParent(); levelView.weightMeshes.delete(id); }
+    for (const [id, mouse] of levelView.mice) if (!live.has(id)) {
+      mouse.removeFromParent();
+      levelView.mice.delete(id);
+    }
     const sx = st as unknown as { _dummySpeed?: number; _dummyAir?: boolean };
     const spd = sx._dummySpeed || 0;
     const squash = Math.max(0.82, Math.min(1.18, 1 + (sx._dummyAir ? 0 : spd > 6 ? -0.12 : 0)));
@@ -1170,7 +1536,7 @@ export function update(dt: number, width: number, height: number, session: Sessi
     levelView.update(time, dt, st.goals);
     if (!reduced) for (const f of st.world.fields) {
       if (f.kind === "fan") vfx?.fanStream(f.x + f.dx * 0.4, f.y + f.dy * 0.4, f.dx, f.dy);
-      else vfx?.magnetArc(f.x, f.y);
+      else if (f.kind === "magnet") vfx?.magnetArc(f.x, f.y);
     }
   }
   workshop?.update(time, reduced, lamp);
@@ -1185,6 +1551,10 @@ export function handleEvent(ev: GameEvent, dc: { x: number; y: number } | null):
   switch (ev.t) {
     case "impact": { const s = Number(ev.speed ?? 0); if (s > 2.5 && burst) vfx?.impact(x, y, s); if (s > 6) rig.shake(0.03 + Math.min(s, 14) * 0.004, 0.3); break; }
     case "boing": if (burst) vfx?.boing(x, y); rig.shake(0.02, 0.22); break;
+    case "water-released": case "water-flow": case "splash": if (burst) vfx?.puff(x, y, 0x82dfff); break;
+    case "bubble-pop": if (burst) vfx?.puff(x, y, 0xddbafb); break;
+    case "balloon-pop": if (burst) vfx?.puff(x, y, 0xf879a4); break;
+    case "flyer-hoop": if (burst) vfx?.puff(x, y, 0x9cdef5); break;
     case "bell": levelView?.ringBell(0); if (burst) vfx?.bellRing(x, y); rig.shake(0.035, 0.35); break;
     case "goal": if (burst) vfx?.confetti(dc?.x ?? 0, (dc?.y ?? 1) + 0.5); rig.shake(0.05, 0.5); break;
     case "win-pending": rig.retarget("results"); break;

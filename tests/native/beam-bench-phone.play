@@ -1,0 +1,27 @@
+# viewport 390x844@1
+until 600 =Practice
+touch =Practice
+until 500 =Beam Bench
+frames 20
+touch =Beam Bench
+until 600 Place the Beam Lens on the ring
+frames 36
+save beam-bench-start
+touch Beam Lens, 3 available
+frames 18
+touch 110 418
+until 300 =Trigger Beam Lens
+frames 12
+touch =Trigger Beam Lens
+until 400 The beam missed
+save beam-bench-miss
+frames 18
+swipe 110 419 249 360 20
+until 300 =Trigger Beam Lens
+frames 12
+save beam-bench-aimed
+touch =Trigger Beam Lens
+until 400 Pop!
+save beam-bench-pop
+until 720 =Motion chart
+save beam-bench-complete

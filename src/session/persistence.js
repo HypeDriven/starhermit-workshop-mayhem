@@ -36,6 +36,7 @@ export const DOC_VERSIONS = {
   achievements: 1,
   daily: 1,
   snapshot: 1,
+  benches: 1,
 };
 
 const MIGRATIONS = {
@@ -112,6 +113,12 @@ export function mergeProgression(local, remote) {
   const b = { ...JSON.parse(JSON.stringify(DEFAULT_PROGRESSION)), ...(remote || {}) };
   const stars = { ...b.stars };
   for (const [id, n] of Object.entries(a.stars || {})) stars[id] = Math.max(stars[id] || 0, n || 0);
+  const secondWishes = {};
+  for (const wishes of [a.secondWishes, b.secondWishes]) {
+    for (const [id, completed] of Object.entries(wishes || {})) {
+      if (completed === true) secondWishes[id] = true;
+    }
+  }
   const bestScores = { ...b.bestScores };
   for (const [id, rec] of Object.entries(a.bestScores || {})) {
     const other = bestScores[id];
@@ -128,6 +135,7 @@ export function mergeProgression(local, remote) {
     ...a,
     stars,
     bestScores,
+    secondWishes,
     totalStars: Object.values(stars).reduce((sum, n) => sum + (n || 0), 0),
     xp: Math.max(a.xp ?? 0, b.xp ?? 0),
     totals,
@@ -165,6 +173,7 @@ export const DEFAULT_PROFILE = {
 export const DEFAULT_PROGRESSION = {
   stars: {},          // levelId -> 0..3
   bestScores: {},     // levelId -> {total, components, ticks}
+  secondWishes: {},   // journey stage id -> completed
   totalStars: 0,
   xp: 0,
   cosmetics: { theme: 'brassworks', trail: 'confetti', dummyTrim: null },

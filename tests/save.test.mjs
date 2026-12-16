@@ -33,6 +33,16 @@ test('damaged parts are dropped, a missing side keeps the other', () => {
   assert.equal(m.achievements, null);
 });
 
+test('merging keeps completed second wishes without adding Journey stars', () => {
+  const older = { stars: { j01: 2 }, journey: { furthest: 'j02' } };
+  const newer = prog({ stars: { j01: 3 }, secondWishes: { j01: true } });
+  const m = mergeSaves(save(older, null), save(newer, null));
+  const p = readDoc('progression', m.progression);
+  assert.deepEqual(p.secondWishes, { j01: true });
+  assert.equal(p.totalStars, 3);
+  assert.equal(p.journey.furthest, 'j02');
+});
+
 test('the browser build cloud slot is read', () => {
   const p = prog({ stars: { j01: 2 }, totalStars: 2 });
   const env = JSON.stringify({ kind: 'progression', doc: wrapDoc('progression', p) });
