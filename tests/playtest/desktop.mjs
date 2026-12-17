@@ -43,7 +43,7 @@ const key = async (k, w = 250) => { await page.keyboard.press(k); await page.wai
 await page.goto(url, { waitUntil: 'load', timeout: 120000 });
 const st = await page.waitForFunction(() => ['running', 'error'].includes(document.documentElement.dataset.starhermit), null, { timeout: 90000 }).then(() => 'ok', () => 'timeout');
 console.log('start', st);
-if (st !== 'ok') { await shot('blocked'); console.log('browser blocked: 1.62.0 not on CDN'); await close(); process.exit(1); }
+if (st !== 'ok') { await shot('blocked'); console.log('browser blocked: 1.71.0 not on CDN'); await close(); process.exit(1); }
 await page.waitForTimeout(15000);
 console.log('DIAG', JSON.stringify(await page.evaluate(() => ({ c: [...document.querySelectorAll('canvas')].map((c) => [c.width, c.height, getComputedStyle(c).visibility, getComputedStyle(c).opacity]), body: document.body.innerText.slice(0, 200), gpu: !!navigator.gpu, ds: document.documentElement.dataset.starhermit }))));
 const steps = [];
